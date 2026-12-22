@@ -29,6 +29,35 @@ chrome.storage.local.get({ scanTabId: null, scanStatus: null }, ({ scanTabId, sc
   chrome.storage.local.set(update, () => { void chrome.runtime.lastError; });
 });
 
+// --- Dev copy marker ---
+
+// The Web Store adds update_url to the manifest, so a copy without one was loaded
+// from a folder. Give it a purple icon and its own tooltip to tell the two apart.
+// Chrome forgets a drawn icon when it restarts, so this runs on every start.
+function markDevCopy() {
+  const manifest = chrome.runtime.getManifest();
+  if (manifest.update_url) return;
+  chrome.action.setTitle({ title: `CartWatch ${manifest.version} Dev` });
+
+  // Same drawing as icons/icon16.svg, with a purple background.
+  const draw = size => {
+    const c = new OffscreenCanvas(size, size).getContext('2d');
+    c.scale(size / 16, size / 16);
+    c.fillStyle = '#9333ea';
+    c.beginPath(); c.roundRect(0, 0, 16, 16, 3); c.fill();
+    c.fillStyle = '#ff9900';
+    c.fillRect(7, 8, 6, 2);
+    c.strokeStyle = c.fillStyle = '#fff';
+    c.lineWidth = 1.5;
+    c.lineCap = c.lineJoin = 'round';
+    c.stroke(new Path2D('M2 5 L5 5 L7 10 L13 10 L14 6 L7 6'));
+    for (const x of [8, 12]) { c.beginPath(); c.arc(x, 13, 1.5, 0, 7); c.fill(); }
+    return c.getImageData(0, 0, size, size);
+  };
+  chrome.action.setIcon({ imageData: { 16: draw(16), 32: draw(32), 48: draw(48) } });
+}
+markDevCopy();
+
 // --- CartWatch window management ---
 
 let watchWindowId = null;

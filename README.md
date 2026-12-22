@@ -32,6 +32,8 @@ See the source for implementation details.
 2. Turn off the Web Store version so the two don't both run.
 3. Click "Load unpacked" and pick this folder. A local copy starts with empty data.
 
+A local copy has a purple icon and says "CartWatch <version> Dev" when you hover over it. This is automatic and never appears in the Web Store version.
+
 ## Tests
 
 `node --test tests/lib.test.js`
