@@ -7,6 +7,9 @@
 //   Phase 'collect'  - linear scan forward from that boundary, collecting target-month
 //     orders, until we hit an order older than the target month.
 
+importScripts('lib.js');
+const L = globalThis.CartWatchLib;
+
 const BASE_URL = 'https://www.amazon.com';
 const PAGE_SIZE = 10;
 const PAGE_TIMEOUT_MS = 12000; // max wait for a page to scrape before aborting
@@ -30,10 +33,13 @@ chrome.storage.local.get({ scanTabId: null, scanStatus: null }, ({ scanTabId, sc
 
 let watchWindowId = null;
 
-chrome.action.onClicked.addListener(async () => {
+chrome.action.onClicked.addListener(() => openWatchWindow());
+
+async function openWatchWindow(tab) {
   if (watchWindowId !== null) {
     try {
       await chrome.windows.update(watchWindowId, { focused: true });
+      if (tab) chrome.runtime.sendMessage({ type: 'showTab', tab }, () => { void chrome.runtime.lastError; });
       return;
     } catch (e) {
       watchWindowId = null;
@@ -41,7 +47,7 @@ chrome.action.onClicked.addListener(async () => {
   }
   const { winBounds } = await chrome.storage.local.get({ winBounds: { width: 420, height: 620 } });
   const createOpts = {
-    url: chrome.runtime.getURL('popup.html'),
+    url: chrome.runtime.getURL('popup.html') + (tab ? `#${tab}` : ''),
     type: 'popup',
     width: winBounds.width,
     height: winBounds.height,
@@ -53,7 +59,7 @@ chrome.action.onClicked.addListener(async () => {
   }
   const win = await chrome.windows.create(createOpts);
   watchWindowId = win.id;
-});
+}
 
 chrome.windows.onRemoved.addListener(id => {
   if (id === watchWindowId) watchWindowId = null;
@@ -103,13 +109,20 @@ function isStale(s) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startScan') {
-    beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth);
+    beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth, { force: !!msg.force });
   }
   if (msg.type === 'pageScraped' && scanState && sender.tab?.id === scanState.tabId) {
     handlePageScraped(msg.orders, msg.totalCount).catch(console.error);
   }
   if (msg.type === 'isScanActive') {
     sendResponse({ active: scanState !== null });
+    return true;
+  }
+  if (msg.type === 'pageVisit') {
+    autoRefresh(msg.origin).catch(console.error);
+  }
+  if (msg.type === 'checkPrice') {
+    checkHoldPrice(msg.id).then(priceNow => sendResponse({ priceNow }), () => sendResponse({ priceNow: null }));
     return true;
   }
   if (msg.type === 'openGame') {
@@ -148,8 +161,10 @@ function armPageTimer() {
       } catch (e) { /* tab already gone */ }
     }
 
+    // A refresh the user did not ask for should not raise an alert.
+    const quiet = scanState?.quiet;
     await chrome.storage.local.set({
-      scanStatus: { scanning: false, info, needsLogin, needsAttention: true, errorAt: Date.now() },
+      scanStatus: { scanning: false, info, needsLogin, needsAttention: !quiet, errorAt: Date.now() },
       scanTabId: null,
     }, () => { void chrome.runtime.lastError; });
     scanState = null;
@@ -193,14 +208,20 @@ function splitIntoYearSegments(startMonth, endMonth) {
   return segments;
 }
 
-async function beginScan(baseUrl, targetMonth, startMonth) {
+// force: read every month again even if nothing seems to have changed.
+// quiet: started by a page visit, not by the user.
+async function beginScan(baseUrl, targetMonth, startMonth, { force = false, quiet = false } = {}) {
   if (!startMonth) startMonth = targetMonth;
   const data = await chrome.storage.local.get({ scanStatus: null });
   if (data.scanStatus && data.scanStatus.scanning && !isStale(data.scanStatus)) {
     return;
   }
+  // The stored flag can be reset by the CartWatch window, so check the live scan too.
+  if (scanState && !isStale(scanState)) return;
 
   scanState = {
+    force,
+    quiet,
     baseUrl,
     startedAt: Date.now(),
     overallStartMonth: startMonth,
@@ -301,11 +322,11 @@ async function handlePageScraped(orders, totalCount) {
     scanState.hi = lastPage;
 
     // Quick-exit this segment: year order count unchanged AND every month in this
-    // segment's range was previously completed. Other queued segments (a different
+    // segment's range was read recently enough that no refund could be missed. Other queued segments (a different
     // calendar year) may still need scanning, so this only ends the current segment.
-    if (scanState.knownYearTotal !== null && totalCount === scanState.knownYearTotal
+    if (!scanState.force && scanState.knownYearTotal !== null && totalCount === scanState.knownYearTotal
         && monthsBetween(scanState.startMonth, scanState.targetMonth)
-              .every(m => scanState.completedMonths[m])) {
+              .every(m => L.monthIsFresh(m, scanState.completedMonths[m]))) {
       return finalizeSegment({ upToDate: true });
     }
   }
@@ -387,6 +408,7 @@ async function collectStep(orders) {
       ...existing, ...o,
       productName: o.productName || existing.productName || null,
       productNames: o.productNames || existing.productNames || null,
+      asins: o.asins?.length ? o.asins : (existing.asins || []),
       shipTo: o.shipTo || existing.shipTo || null,
       paymentMethod: o.paymentMethod || existing.paymentMethod || null,
       // refund amount: prefer the latest scan (refunds can be issued after the order)
@@ -484,3 +506,94 @@ async function finishScan() {
   await chrome.storage.local.set(storageUpdate);
   scanState = null;
 }
+
+// --- Background refresh ---
+
+// Keeps the on-page totals current without the user opening CartWatch: at most
+// every 12 hours, and only after they have scanned this Amazon site themselves.
+async function autoRefresh(origin) {
+  const d = await chrome.storage.local.get({ settings: {}, lastScan: 0, lastAutoRefresh: 0, amazonOrigin: null, orders: {} });
+  if (!{ ...L.DEFAULT_SETTINGS, ...d.settings }.autoRefresh) return;
+  if (!d.lastScan || d.amazonOrigin !== origin) return;
+  const age = 12 * 60 * 60 * 1000;
+  if (Date.now() - Math.max(d.lastScan, d.lastAutoRefresh) < age) return;
+  await chrome.storage.local.set({ lastAutoRefresh: Date.now() });
+  await beginScan(origin, L.ymd(new Date()).slice(0, 7), L.refreshStartMonth(d.orders), { quiet: true });
+}
+
+// --- Holds: reminders and price checks ---
+
+chrome.alarms.get('holds', a => {
+  if (!a) chrome.alarms.create('holds', { delayInMinutes: 1, periodInMinutes: 30 });
+});
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'holds') checkHolds().catch(console.error); });
+chrome.runtime.onStartup.addListener(() => { checkHolds().catch(console.error); });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.holds) updateBadge(changes.holds.newValue || []);
+});
+
+// Notifications are optional, so the API only exists once the user turns them on.
+function listenForNotificationClicks() {
+  if (!chrome.notifications || listenForNotificationClicks.done) return;
+  listenForNotificationClicks.done = true;
+  chrome.notifications.onClicked.addListener(id => {
+    chrome.notifications.clear(id);
+    openWatchWindow('holds').catch(console.error);
+  });
+}
+listenForNotificationClicks();
+chrome.permissions.onAdded.addListener(listenForNotificationClicks);
+
+function updateBadge(holds) {
+  const due = holds.filter(h => h.status === 'due').length;
+  chrome.action.setBadgeBackgroundColor({ color: '#cc2200' });
+  chrome.action.setBadgeText({ text: due ? String(due) : '' });
+}
+
+// Re-reads before writing so a change made during a price check is not lost.
+async function patchHold(id, patch) {
+  const { holds } = await chrome.storage.local.get({ holds: [] });
+  await chrome.storage.local.set({ holds: holds.map(h => (h.id === id ? { ...h, ...patch } : h)) });
+}
+
+async function checkHolds() {
+  const { holds } = await chrome.storage.local.get({ holds: [] });
+  updateBadge(holds);
+  for (const h of holds.filter(h => h.status === 'waiting' && h.dueAt <= Date.now())) {
+    await patchHold(h.id, { status: 'due' });
+    const priceNow = await checkHoldPrice(h.id).catch(() => null);
+    if (!chrome.notifications) continue;
+    let message = 'Open CartWatch to decide.';
+    if (priceNow !== null && h.price !== null) {
+      const now = L.fmtMoney(h.symbol, priceNow), diff = L.fmtMoney(h.symbol, priceNow - h.price);
+      message = priceNow === h.price ? `Still ${now}.` : `Now ${now}, ${priceNow < h.price ? 'down' : 'up'} ${diff}.`;
+    }
+    chrome.notifications.create(h.id, {
+      type: 'basic', iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+      title: `Still want this? ${h.title.slice(0, 60)}`, message,
+    });
+  }
+}
+
+async function checkHoldPrice(id) {
+  const { holds } = await chrome.storage.local.get({ holds: [] });
+  const h = holds.find(x => x.id === id);
+  if (!h || !L.ORIGINS[h.origin]) return null;
+  let priceNow = null;
+  try {
+    const res = await fetch(h.url, { signal: AbortSignal.timeout(15000) });
+    if (res.ok) priceNow = L.parsePriceFromHtml(await res.text());
+  } catch (e) { /* offline or blocked: shown as "could not check" */ }
+  await patchHold(id, { priceNow, checkedAt: Date.now() });
+  return priceNow;
+}
+
+// 1.4 fixed how dates, refunds and some totals are read. Forget which months were
+// finished so they are read again; saved orders stay and are corrected in place.
+chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+  const [major, minor] = (previousVersion || '').split('.').map(Number);
+  if (reason === 'update' && major === 1 && minor < 4) {
+    chrome.storage.local.remove(['completedMonths', 'yearTotals']);
+  }
+  checkHolds().catch(console.error);
+});

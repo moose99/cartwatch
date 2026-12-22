@@ -22,7 +22,7 @@
   let lastAlertedAt = 0; // errorAt timestamp of the last alert we showed
   const expandedOrders = new Set();
 
-  let activeTab = 'orders';  // 'orders' | 'trends'
+  let activeTab = 'orders';  // 'orders' | 'trends' | 'holds' | 'returns' | 'prices'
   let trendsRange = 3;       // number of completed months to show
   const excludedTrendsAddresses = new Set(); // recipients unchecked in the Trends filter
   let trendsSortBy = 'month'; // 'month' | 'orders' | 'total'
@@ -47,7 +47,7 @@
       document.getElementById('help-overlay').style.display = 'none';
   });
 
-  document.getElementById('scan-btn').addEventListener('click', startScan);
+  document.getElementById('scan-btn').addEventListener('click', () => startScan({ force: true }));
   document.getElementById('clear-btn').addEventListener('click', clearData);
   document.getElementById('play-game-btn').addEventListener('click', () => {
     chrome.runtime.sendMessage({ type: 'openGame' });
@@ -102,6 +102,10 @@
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
+
+  CartWatchViews.init({ requestScan: startScan });
+  // The background asks for a tab when a reminder is clicked.
+  chrome.runtime.onMessage.addListener(msg => { if (msg.type === 'showTab') switchTab(msg.tab); });
 
   // Trends range buttons
   document.querySelectorAll('.range-btn').forEach(btn => {
@@ -164,6 +168,7 @@
     }
     renderSortButtons();
     render();
+    if (CartWatchViews.tabs.includes(location.hash.slice(1))) switchTab(location.hash.slice(1));
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -177,8 +182,7 @@
     if (changes.scanStatus || changes.lastScan) {
       chrome.storage.local.get({ scanStatus: null, lastScan: 0 }, d => renderScanProgress(d.scanStatus, d.lastScan));
     }
-    if (activeTab === 'trends') renderTrends();
-    else render();
+    renderActiveTab();
   });
 
   // --- Render ---
@@ -539,7 +543,9 @@
 
   // --- Actions ---
 
-  async function startScan() {
+  // force: read the months again even if the order count has not changed. Without
+  // it, a refund on an existing order could be missed.
+  async function startScan({ force = false, startMonth, targetMonth } = {}) {
     // detect which Amazon domain the user has open; warn if unsupported; fall back to amazon.com
     let baseUrl = 'https://www.amazon.com';
     try {
@@ -561,11 +567,16 @@
     } catch (e) { /* tabs query failed, use default */ }
 
     safeSet({ scanStatus: { scanning: false }, amazonOrigin: baseUrl }, () => {
-      if (activeTab === 'trends') {
+      if (startMonth) {
+        chrome.runtime.sendMessage({ type: 'startScan', baseUrl, targetMonth, startMonth, force });
+      } else if (CartWatchViews.tabs.includes(activeTab)) {
+        CartWatchViews.scanRange(activeTab).then(range =>
+          chrome.runtime.sendMessage({ type: 'startScan', baseUrl, ...range, force }));
+      } else if (activeTab === 'trends') {
         const months = getCompletedMonthRange(trendsRange);
-        chrome.runtime.sendMessage({ type: 'startScan', baseUrl, targetMonth: months[months.length - 1], startMonth: months[0] });
+        chrome.runtime.sendMessage({ type: 'startScan', baseUrl, targetMonth: months[months.length - 1], startMonth: months[0], force });
       } else {
-        chrome.runtime.sendMessage({ type: 'startScan', baseUrl, targetMonth: viewMonth });
+        chrome.runtime.sendMessage({ type: 'startScan', baseUrl, targetMonth: viewMonth, force });
       }
     });
   }
@@ -614,7 +625,7 @@
   }
 
   function clearData() {
-    showConfirm('Clear all stored orders and budget? This cannot be undone.', doClearData);
+    showConfirm('Clear all stored orders, holds, settings and budget? This cannot be undone.', doClearData);
   }
 
   function doClearData() {
@@ -629,7 +640,7 @@
       excludedPayments = new Set();
       document.getElementById('budget-input').value = '';
       renderScanProgress(null, 0);
-      render();
+      renderActiveTab();
     });
   }
 
@@ -643,11 +654,15 @@
 
   function switchTab(tab) {
     activeTab = tab;
-    document.getElementById('tab-orders').style.display = tab === 'orders' ? '' : 'none';
-    document.getElementById('tab-trends').style.display = tab === 'trends' ? '' : 'none';
+    document.querySelectorAll('.tab-content').forEach(t => { t.style.display = t.id === `tab-${tab}` ? '' : 'none'; });
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('tab-active', b.dataset.tab === tab));
-    if (tab === 'trends') renderTrends();
-    else render();
+    renderActiveTab();
+  }
+
+  function renderActiveTab() {
+    if (activeTab === 'trends') renderTrends();
+    else if (activeTab === 'orders') render();
+    else CartWatchViews.render(activeTab);
   }
 
   // Returns an array of 'YYYY-MM' strings for the last n completed months (oldest first).

@@ -1,0 +1,58 @@
+# Chrome Web Store listing draft for 1.4
+
+Nothing here is live. The title and short description come from `name` and `description` in `manifest.json`, which still hold the old text.
+
+## Title (75 characters max)
+
+CartWatch: Stop Impulse Buying on Amazon, Budget & Spending Tracker
+
+## Short description (132 characters max)
+
+Pause before you buy on Amazon. See your monthly budget as you shop, hold items for later, and track returns and price increases.
+
+## Full description
+
+Spending more on Amazon than you meant to? CartWatch shows what's left in your monthly budget while you shop, and gives you a moment to think before you buy.
+
+STOP IMPULSE BUYS
+• See your budget on every Amazon page
+• Buy Now and Proceed to checkout pause first and show what the purchase does to your month
+• Not sure? Hold the item for 2 days, 1 week, 2 weeks or 1 month
+• When the wait is over, CartWatch asks if you still want it and checks whether the price changed
+• See the total of everything you decided to skip
+
+KNOW WHERE YOUR MONEY GOES
+• Monthly spending against your budget, after refunds
+• Trends for the last 3, 6 or 12 months
+• Filter by recipient or payment method
+
+CATCH THINGS THAT COST YOU
+• Returns still waiting for a refund
+• Items you buy repeatedly, including Subscribe & Save, and how much the price went up
+
+EXPORT YOUR ORDERS
+• Download a CSV or copy straight into a spreadsheet, for your budget or your records
+
+PRIVATE
+• Your orders, budget and holds stay in your browser
+• No account, no ads, no tracking
+
+GOOD TO KNOW
+• Works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.
+• You're always in control: change or turn off the pause in Settings.
+• Supports amazon.com, amazon.co.uk, amazon.ca, amazon.com.au and amazon.in.
+
+CartWatch is an independent project and is not affiliated with Amazon.
+
+## Permission explanations (Privacy tab)
+
+- **alarms** (new): checks twice an hour whether an item on hold has reached the date the user picked.
+- **notifications** (new, optional): shows a reminder when a hold ends. Only requested if the user clicks "Turn on".
+- **Amazon site access** (same sites as before, now used on more pages): shows the budget strip, pauses purchase buttons, reads order history, and checks the price of items on hold.
+
+## Before publishing
+
+1. Try the branch on real Amazon pages (see README).
+2. Merge to `main` first, so the updated privacy policy is live.
+3. Take new screenshots. The current ones don't show the strip, pause or holds.
+4. Zip without `tests/`, `tools/`, `docs/` and `.claude/`.

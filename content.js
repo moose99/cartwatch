@@ -2,6 +2,7 @@
 // Waits for Amazon's client-side decryption to complete before reading the DOM.
 
 (function () {
+  const L = globalThis.CartWatchLib;
   let reported = false;
 
   function init() {
@@ -70,6 +71,7 @@
     if (titleEls.length === 0) {
       titleEls = Array.from(card.querySelectorAll('a[href*="/dp/"], a[href*="/gp/product/"]'));
     }
+    const asins = [...new Set(titleEls.map(el => L.asinFromUrl(el.href)).filter(Boolean))];
     let productName = null;
     let productNames = null;
     if (titleEls.length > 0) {
@@ -128,13 +130,8 @@
     });
 
     // Strategy A: sum explicit "Refund... $X.XX" amounts (handles partial refunds)
-    let refundedAmount = 0;
     const innerText = card.innerText || '';
-    const refundRe = /\b(?:Item\s+refund|Refund(?:ed|\s+(?:issued|complete|total|received|amount))?)\s*[:\-]?\s*\$([\d,]+(?:\.\d{2})?)/gi;
-    let rm;
-    while ((rm = refundRe.exec(innerText)) !== null) {
-      refundedAmount += parseFloat(rm[1].replace(/,/g, ''));
-    }
+    let refundedAmount = L.sumRefunds(innerText);
     // Strategy B: full-refund indicator without an explicit $ amount
     // (e.g. "Your refund has been issued" + "Return complete"). Fill in the order
     // total as the refund amount once it's parsed, below.
@@ -196,32 +193,19 @@
       console.warn('[ABT-content] parseOrderCard: missing dateText. id:', id, 'card snippet:', card.outerHTML.slice(0, 600));
       return null;
     }
-    const date = parseDate(dateText);
+    const date = L.parseOrderDate(dateText);
     if (!date) {
       console.warn('[ABT-content] parseOrderCard: unparseable date. raw:', dateText, 'id:', id);
       return null;
     }
     // Allow $0.00 orders (gift cards, fully discounted, store credit) and missing total
-    const amount = totalText ? parseAmount(totalText) : 0;
+    const amount = totalText ? L.parseAmount(totalText) : 0;
     if (amount === null) {
       console.warn('[ABT-content] parseOrderCard: unparseable amount. raw:', totalText, 'id:', id);
       return null;
     }
     if (fullRefundIndicator || cancelled) refundedAmount = amount || 0;
-    return { id, date, amount: amount || 0, productName, productNames, shipTo, paymentMethod, refundedAmount, refundComplete: fullRefundIndicator, cancelled, returnStarted };
-  }
-
-  function parseDate(str) {
-    if (!str) return null;
-    const d = new Date(str.replace(/(\d+)(st|nd|rd|th)/g, '$1').trim());
-    if (isNaN(d.getTime())) return null;
-    return d.toISOString().slice(0, 10);
-  }
-
-  function parseAmount(str) {
-    if (!str) return null;
-    const m = str.replace(/,/g, '').match(/\d+\.\d+/);
-    return m ? parseFloat(m[0]) : null;
+    return { id, date, amount: amount || 0, productName, productNames, asins, shipTo, paymentMethod, refundedAmount, refundComplete: fullRefundIndicator, cancelled, returnStarted };
   }
 
   function getTotalCount() {
