@@ -56,7 +56,6 @@ function markDevCopy() {
   };
   chrome.action.setIcon({ imageData: { 16: draw(16), 32: draw(32), 48: draw(48) } });
 }
-markDevCopy();
 
 // --- CartWatch window management ---
 
@@ -67,7 +66,7 @@ chrome.action.onClicked.addListener(() => openWatchWindow());
 async function openWatchWindow(tab) {
   if (watchWindowId !== null) {
     try {
-      await chrome.windows.update(watchWindowId, { focused: true });
+      await chrome.windows.update(watchWindowId, { focused: true, state: 'normal' });
       if (tab) chrome.runtime.sendMessage({ type: 'showTab', tab }, () => { void chrome.runtime.lastError; });
       return;
     } catch (e) {
@@ -86,7 +85,16 @@ async function openWatchWindow(tab) {
     createOpts.left = winBounds.left;
     createOpts.top  = winBounds.top;
   }
-  const win = await chrome.windows.create(createOpts);
+  let win;
+  try {
+    win = await chrome.windows.create(createOpts);
+  } catch (e) {
+    // Chrome refuses a saved position that is off screen (for example after a
+    // monitor is unplugged). Open at the default size and place instead.
+    console.warn('[CartWatch] saved window position rejected:', e.message);
+    await chrome.storage.local.remove('winBounds');
+    win = await chrome.windows.create({ url: createOpts.url, type: 'popup', width: 420, height: 620, focused: true });
+  }
   watchWindowId = win.id;
 }
 
@@ -97,6 +105,8 @@ chrome.windows.onRemoved.addListener(id => {
 
 chrome.windows.onBoundsChanged.addListener(win => {
   if (win.id === watchWindowId) {
+    // Windows reports a minimized window at -32000, -32000. Do not save that.
+    if (win.state !== 'normal') return;
     chrome.storage.local.set(
       { winBounds: { width: win.width, height: win.height, left: win.left, top: win.top } },
       () => { void chrome.runtime.lastError; }
@@ -626,3 +636,6 @@ chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
   }
   checkHolds().catch(console.error);
 });
+
+// Last, and guarded, so a cosmetic problem can never stop the extension working.
+try { markDevCopy(); } catch (e) { console.warn('[CartWatch] dev icon failed:', e); }
