@@ -371,8 +371,9 @@ body {
   font-size: 11px;
   color: #888;
   cursor: pointer;
-  flex: 1;
+  white-space: nowrap;
 }
+.hide-group { flex: 1; display: flex; flex-wrap: wrap; gap: 3px 12px; }
 .hide-zero-label input { cursor: pointer; accent-color: #f90; }
 
 /* Filter panel - two columns side by side */

@@ -19,6 +19,7 @@
   let sortBy = 'date';           // 'date' | 'amount'
   let sortDir = -1;              // -1 = descending, 1 = ascending
   let hideCancelled = false;
+  let hideRefunded = false;
   let lastAlertedAt = 0; // errorAt timestamp of the last alert we showed
   const expandedOrders = new Set();
 
@@ -57,6 +58,7 @@
   document.getElementById('budget-input').addEventListener('change', onBudgetChange);
   document.getElementById('budget-input').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
   document.getElementById('hide-cancelled').addEventListener('change', e => { hideCancelled = e.target.checked; render(); });
+  document.getElementById('hide-refunded').addEventListener('change', e => { hideRefunded = e.target.checked; render(); });
   // Resize handle between filter panel and orders list
   document.getElementById('filter-resize-handle').addEventListener('mousedown', e => {
     e.preventDefault();
@@ -236,6 +238,7 @@
       if (o.paymentMethod) paymentMethods.add(o.paymentMethod);
       // apply active filters for the visible list
       if (hideCancelled && o.cancelled) continue;
+      if (hideRefunded && !o.cancelled && isFullRefund(o)) continue;
       if (o.shipTo && excludedAddresses.has(o.shipTo)) continue;
       if (o.paymentMethod && excludedPayments.has(o.paymentMethod)) continue;
       monthOrders.push(o);
@@ -252,7 +255,7 @@
     if (monthOrders.length === 0) {
       const li = document.createElement('li');
       li.className = 'empty-state';
-      li.textContent = 'No orders found for this month.';
+      li.textContent = hideCancelled || hideRefunded ? 'No orders to show for this month.' : 'No orders found for this month.';
       list.appendChild(li);
       document.getElementById('order-count').textContent = '';
       headerCount.textContent = '';
@@ -354,15 +357,19 @@
     return sub;
   }
 
+  function isFullRefund(o) {
+    return !!o.refundComplete || (o.refundedAmount > 0 && o.refundedAmount >= o.amount);
+  }
+
   function buildBadgeEl(o) {
     const refunded = o.refundedAmount || 0;
-    const isFullRefund = o.refundComplete || (refunded > 0 && refunded >= o.amount);
-    const isPartialRefund = refunded > 0 && !isFullRefund;
+    const fullRefund = isFullRefund(o);
+    const isPartialRefund = refunded > 0 && !fullRefund;
 
     let cls = null, text = null, title = null;
     if (o.cancelled)          { cls = 'cancelled';     text = 'CANCELLED'; }
     else if (o.returnStarted) { cls = 'return-started'; text = 'RETURNING'; }
-    else if (isFullRefund)    {                          text = 'REFUNDED'; }
+    else if (fullRefund)      {                          text = 'REFUNDED'; }
     else if (isPartialRefund) { cls = 'partial'; text = `−${fmt(refunded)}`; title = `Partial refund of ${fmt(refunded)}`; }
 
     if (!text) return null;

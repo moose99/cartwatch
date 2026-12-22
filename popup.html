@@ -196,10 +196,16 @@
     </div>
     <div id="filter-resize-handle" class="filter-resize-handle" style="display:none"></div>
     <div class="orders-toolbar" id="orders-toolbar">
-      <label class="hide-zero-label">
-        <input type="checkbox" id="hide-cancelled">
-        <span>Hide cancelled</span>
-      </label>
+      <div class="hide-group">
+        <label class="hide-zero-label">
+          <input type="checkbox" id="hide-cancelled">
+          <span>Hide cancelled</span>
+        </label>
+        <label class="hide-zero-label" title="Hides fully refunded orders. Partly refunded orders stay, because you still paid for part of them.">
+          <input type="checkbox" id="hide-refunded">
+          <span>Hide refunded</span>
+        </label>
+      </div>
       <div class="sort-controls">
         <button id="sort-date" class="sort-btn sort-active">Date ↓</button>
         <button id="sort-amount" class="sort-btn">Amount</button>
