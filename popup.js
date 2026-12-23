@@ -318,7 +318,7 @@
       lines(formatMonthLabel(status.currentScanMonth || status.targetMonth || viewMonth), `${status.monthFound || 0} found`);
       return;
     }
-    $('last-scan').title = status?.pages ? `Read ${status.pages} ${status.pages === 1 ? 'page' : 'pages'} in ${status.seconds} seconds` : '';
+    $('last-scan').title = status?.pages ? `Read ${status.pages} ${status.pages === 1 ? 'page' : 'pages'} in ${status.seconds} seconds. Slowest page: ${status.slowest} seconds. Loaded again: ${status.reloads}.` : '';
     if (lastScanTs) {
       lines(status?.upToDate ? 'Up to date' : 'Last scanned',
         new Date(lastScanTs).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));

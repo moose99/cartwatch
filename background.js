@@ -12,7 +12,7 @@ const L = globalThis.CartWatchLib;
 
 const BASE_URL = 'https://www.amazon.com';
 const PAGE_SIZE = 10;
-const PAGE_TIMEOUT_MS = 12000; // max wait for a page to scrape before aborting
+const PAGE_CHECK_MS = 10000; // how often to check on a page that has not been read yet
 let scanState = null;
 let pageTimer = null;
 let pendingScan = null; // a scan the user asked for while another was running
@@ -164,6 +164,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'pageScraped' && scanState && sender.tab?.id === scanState.tabId) {
     handlePageScraped(msg).catch(console.error);
   }
+  if (msg.type === 'pageLoaded' && scanState && sender.tab?.id === scanState.tabId) {
+    armPageTimer(); // it loaded, so give it the full time again to show the orders
+  }
   if (msg.type === 'isScanActive') {
     sendResponse({ active: scanState !== null });
     return true;
@@ -192,40 +195,48 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   pendingScan = null; // closing the tab means stop, so do not start the next one
 });
 
-function armPageTimer() {
+// Started for every page and again once that page has loaded. After 10 seconds it only
+// looks for a sign-in page; after 20 it loads the page once more, then gives up.
+function armPageTimer(step = 1) {
   clearPageTimer();
-  pageTimer = setTimeout(async () => {
-    if (!scanState) return;
-    const tabId = scanState.tabId;
-
-    // Check the scan tab's URL: if Amazon redirected to a sign-in page, the
-    // user is not logged in. Otherwise fall back to a generic timeout message.
-    let info = 'Scan timed out. Try again in a moment.';
-    let needsLogin = false;
-    if (tabId) {
-      try {
-        const tab = await chrome.tabs.get(tabId);
-        if (tab.url && /\/(ap\/signin|ap\/identifierselect|gp\/sign-in)/i.test(tab.url)) {
-          info = 'You are not signed in to Amazon. Please sign in to Amazon in any tab, then click Update Amazon Orders again.';
-          needsLogin = true;
-        }
-      } catch (e) { /* tab already gone */ }
-    }
-
-    await failScan(info, needsLogin);
-  }, PAGE_TIMEOUT_MS);
+  pageTimer = setTimeout(() => pageOverdue(step).catch(console.error), PAGE_CHECK_MS);
 }
+
+async function pageOverdue(step) {
+  if (!scanState) return;
+  const timer = pageTimer, scan = scanState;
+  const tab = await chrome.tabs.get(scan.tabId).catch(() => null);
+  if (scanState !== scan || pageTimer !== timer) return; // the page arrived meanwhile
+  if (tab?.url && /\/(ap\/signin|ap\/identifierselect|gp\/sign-in)/i.test(tab.url)) {
+    return failScan('You are not signed in to Amazon. Please sign in to Amazon in any tab, then click Update orders again.', true);
+  }
+  if (step < 2) return armPageTimer(step + 1);
+  const page = `${scan.year}/${scan.currentStartIndex}`;
+  if (scan.slowPage !== page) {
+    scan.slowPage = page;
+    scan.reloads++;
+    return navigateToStartIndex(scan.currentStartIndex);
+  }
+  await failScan(`Amazon took too long to load page ${scan.currentStartIndex / PAGE_SIZE + 1} of your ${scan.year} orders. Try again in a moment.`);
+}
+
+// Shown when pointing at "Last scanned", to see how long scans really take.
+const scanStats = () => ({
+  pages: scanState.pages, reloads: scanState.reloads, slowest: Math.round(scanState.slowest),
+  seconds: Math.round((Date.now() - scanState.begunAt) / 1000),
+});
 
 // Ends a scan that could not finish. Nothing is marked as read.
 async function failScan(info, needsLogin = false) {
   clearPageTimer();
   if (!scanState) return;
   const { tabId, quiet } = scanState;
+  const stats = scanStats();
   scanState = null;
   pendingScan = null; // it would most likely fail the same way
   // A refresh the user did not ask for should not raise an alert.
   await chrome.storage.local.set({
-    scanStatus: { scanning: false, info, needsLogin, needsAttention: !quiet, errorAt: Date.now() },
+    scanStatus: { scanning: false, info, needsLogin, needsAttention: !quiet, errorAt: Date.now(), ...stats },
     scanTabId: null,
   });
   if (tabId) { try { await chrome.tabs.remove(tabId); } catch (e) {} }
@@ -293,6 +304,9 @@ async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all 
     cumMonthFound: 0,
     cumUnread: 0,              // orders that could not be read
     pages: 0,
+    reloads: 0,
+    slowest: 0,                // seconds from asking for a page to having read it
+    slowPage: null,            // the page already loaded a second time for being too slow
     skippedMonths: 0,
     retriesLeft: 3,            // reloads that may fail to help before giving up on them
     shortPagesOk: false,       // true once a page is known to list fewer orders than expected
@@ -365,6 +379,7 @@ async function startSegment() {
   });
 
   const url = buildUrl(scanState.baseUrl, seg.year, 0);
+  scanState.askedAt = Date.now();
   if (scanState.tabId) {
     scanState.currentStartIndex = 0;
     await chrome.tabs.update(scanState.tabId, { url });
@@ -385,14 +400,18 @@ async function startSegment() {
 
 async function navigateToStartIndex(startIndex) {
   scanState.currentStartIndex = startIndex;
+  scanState.askedAt = Date.now();
   const url = buildUrl(scanState.baseUrl, scanState.year, startIndex);
   await chrome.tabs.update(scanState.tabId, { url });
   armPageTimer();
 }
 
-async function handlePageScraped({ orders, cards, totalCount, isOrdersPage }) {
+async function handlePageScraped({ orders, cards, totalCount, isOrdersPage, year, startIndex }) {
+  // A late answer from a page we have already moved on from.
+  if ((year && year !== scanState.year) || (startIndex !== null && startIndex !== scanState.currentStartIndex)) return;
   clearPageTimer();
   scanState.pages++;
+  scanState.slowest = Math.max(scanState.slowest, (Date.now() - scanState.askedAt) / 1000);
   scanState.startedAt = Date.now(); // still making progress, so not stale
   // Capture year total from the first page
   if (totalCount !== null && scanState.total === null) {
@@ -422,6 +441,7 @@ async function handlePageScraped({ orders, cards, totalCount, isOrdersPage }) {
     if (scanState.reloadedIndex !== scanState.currentStartIndex && scanState.retriesLeft > 0) {
       scanState.reloadedIndex = scanState.currentStartIndex;
       scanState.retried = true;
+      scanState.reloads++;
       return navigateToStartIndex(scanState.currentStartIndex);
     }
     if (scanState.reloadedIndex === scanState.currentStartIndex) {
@@ -614,14 +634,14 @@ async function finishScan() {
   // synchronously, and that listener nulls scanState if tabId still matches.
   scanState.tabId = null;
   if (tabId) { try { await chrome.tabs.remove(tabId); } catch (e) {} }
-  const { cumScanned: scanned, cumMonthFound: monthFound, overallStartMonth, overallTargetMonth, didWork, cumUnread, skippedMonths, pages, begunAt } = scanState;
+  const { cumScanned: scanned, cumMonthFound: monthFound, overallStartMonth, overallTargetMonth, didWork, cumUnread, skippedMonths } = scanState;
   const storageUpdate = { scanTabId: null };
   if (!didWork) {
     storageUpdate.scanStatus = { scanning: false, upToDate: true };
   } else {
     const finalStatus = {
       scanning: false, scanned, monthFound, targetMonth: overallTargetMonth, startMonth: overallStartMonth,
-      pages, seconds: Math.round((Date.now() - begunAt) / 1000),
+      ...scanStats(),
     };
     if (skippedMonths) finalStatus.info = `Skipped ${skippedMonths} older ${skippedMonths === 1 ? 'month' : 'months'} already read in full.`;
     if (cumUnread) finalStatus.info = `${cumUnread} ${cumUnread === 1 ? 'order' : 'orders'} couldn't be read, so your totals may be too low. Try again later.`;

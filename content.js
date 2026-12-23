@@ -3,9 +3,11 @@
 
 (function () {
   const L = globalThis.CartWatchLib;
+  const query = new URLSearchParams(location.search);
   let reported = false;
 
   function init() {
+    chrome.runtime.sendMessage({ type: 'pageLoaded' });
     waitForDecryptedOrders(() => {
       if (reported) return;
       reported = true;
@@ -18,6 +20,9 @@
         nextUrl: getNextUrl(),
         totalCount: getTotalCount(),
         isOrdersPage: isOrdersPage(),
+        // Which page this is, when Amazon keeps that in the address.
+        year: parseInt(query.get('timeFilter')?.match(/^year-(\d{4})$/)?.[1], 10) || null,
+        startIndex: query.has('startIndex') ? parseInt(query.get('startIndex'), 10) || 0 : null,
       });
     });
 
@@ -36,7 +41,7 @@
 
   // How many orders this page should list, or 0 when Amazon does not show a count.
   function expectedCards() {
-    const start = parseInt(new URLSearchParams(location.search).get('startIndex'), 10) || 0;
+    const start = parseInt(query.get('startIndex'), 10) || 0;
     return Math.max(0, Math.min(10, (getTotalCount() || 0) - start));
   }
 
