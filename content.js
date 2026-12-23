@@ -83,20 +83,25 @@
 
   const REFUND_DONE = /\b(?:Your refund has been issued|Return complete|Refund issued|Refund complete|Refund received)\b/i;
 
-  // Whether the refund messages on a card apply to all of its products. Each message
-  // belongs to the smallest block around it that also contains a product (a shipment).
-  function refundCoversAll(card, titleEls) {
+  const CANCEL_NOTE = /^\s*Cancelled\s*$|\bYou have not been charged\b/i;
+
+  // Whether the refund or cancelled messages on a card apply to all of its products. Each
+  // message belongs to the smallest block around it that also contains a product (a shipment).
+  // ifNotFound: the answer when no single piece of text holds the whole message.
+  function coversAll(message, card, titleEls, ifNotFound) {
     const titles = titleEls.filter(t => t.textContent.trim());
     if (new Set(titles.map(t => t.textContent.trim())).size <= 1) return true;
     const covered = new Set();
+    let found = false;
     const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
-      if (!REFUND_DONE.test(walker.currentNode.textContent)) continue;
+      if (!message.test(walker.currentNode.textContent)) continue;
+      found = true;
       let block = walker.currentNode.parentElement;
       while (block !== card && !titles.some(t => block.contains(t))) block = block.parentElement;
       titles.filter(t => block.contains(t)).forEach(t => covered.add(t));
     }
-    return titles.every(t => covered.has(t));
+    return found ? titles.every(t => covered.has(t)) : ifNotFound;
   }
 
   function parseOrderCard(card) {
@@ -173,10 +178,12 @@
     // item, fill in the order total as the refund once it's parsed, below. If it covers
     // only some items, the amount is unknown: do not write off the whole order.
     const refundText = refundedAmount === 0 && REFUND_DONE.test(innerText);
-    const fullRefundIndicator = refundText && refundCoversAll(card, titleEls);
+    const fullRefundIndicator = refundText && coversAll(REFUND_DONE, card, titleEls, false);
     const refundUnknown = refundText && !fullRefundIndicator;
 
-    const cancelled = /\bCancelled\b/i.test(innerText) && /\bYou have not been charged\b/i.test(innerText);
+    // Only when every item was cancelled. Otherwise the rest of the order still costs money.
+    const cancelled = /\bCancelled\b/i.test(innerText) && /\bYou have not been charged\b/i.test(innerText)
+      && coversAll(CANCEL_NOTE, card, titleEls, true);
     const returnStarted = !cancelled && (/\bReturn started\b/i.test(innerText) || /\bYour refund will be processed when we receive\b/i.test(innerText));
 
     // payment method - visible on the order card for some account/page layouts
