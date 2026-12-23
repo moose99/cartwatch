@@ -287,18 +287,25 @@
   }
 
   function isFullRefund(o) {
+    if (o.refundToBalance > 0) return false; // still counts as spending
     return !!o.refundComplete || (o.refundedAmount > 0 && o.refundedAmount >= o.amount);
   }
 
   function orderState(o) {
     if (o.cancelled) return { text: 'Cancelled', tone: '' };
     if (o.returnStarted) return { text: 'Return started', tone: 'bad' };
+    if (o.refundToBalance > 0) {
+      return { text: 'Refunded to your Amazon balance', tone: '', title: 'Still counts as spending, because the money stayed at Amazon. What you buy with it then counts as nothing.' };
+    }
     if (isFullRefund(o)) return { text: 'Refunded', tone: 'good' };
     if (o.refundedAmount > 0) return { text: `${fmt(o.refundedAmount)} refunded`, tone: 'good' };
     if (o.refundUnknown) {
       return { text: 'Partly refunded', tone: '', title: "Some items were refunded, but Amazon's order list doesn't show how much. The full order still counts toward your budget." };
     }
     if (o.totalMissing) return { text: 'No total shown by Amazon yet', tone: '' };
+    if (o.paidFromBalance > 0) {
+      return { text: `${fmt(o.paidFromBalance)} ${o.amount > 0 ? 'more ' : ''}paid from your balance`, tone: '', title: 'Not counted as spending. Balance reloads count on the day you buy them.' };
+    }
     if (L.isFreeOfCharge(o)) {
       return { text: 'Nothing charged to your card', tone: '', title: 'Paid with your Amazon balance, a gift card or points. Balance reloads count on the day you buy them.' };
     }
@@ -311,7 +318,7 @@
     const scanning = !!(status && status.scanning && !isStale(status));
     $('scan-btn').disabled = scanning;
     const p = scanning ? status.progress : null;
-    $('scan-label').textContent = !scanning ? 'Update orders' : !p ? 'Starting...' : p.of > 1 ? `Month ${p.month} of ${p.of}` : `Reading ${Math.round(p.pct)}%`;
+    $('scan-label').textContent = !scanning ? 'Update orders' : status.balance ? 'Checking balance' : !p ? 'Starting...' : p.of > 1 ? `Month ${p.month} of ${p.of}` : `Reading ${Math.round(p.pct)}%`;
     $('scan-btn').classList.toggle('scanning', scanning);
     $('scan-btn').style.setProperty('--done', `${p ? p.pct : 0}%`);
 
@@ -327,7 +334,7 @@
     $('last-scan').title = status?.pages ? `Read ${status.pages} ${status.pages === 1 ? 'page' : 'pages'} in ${status.seconds} seconds. Slowest page: ${status.slowest} seconds. Loaded again: ${status.reloads}.` : '';
     if (lastScanTs) {
       lines(status?.upToDate ? 'Up to date' : 'Last scanned',
-        new Date(lastScanTs).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+        new Date(lastScanTs).toLocaleDateString(L.LOCALE, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
     } else {
       lines('Not scanned yet');
     }
@@ -511,7 +518,7 @@
     const H = 158;
     const top = Math.max(budget, ...rows.map(r => r.net)) || 1;
     const px = v => Math.round((v / top) * H);
-    const short = m => monthDate(m).toLocaleDateString(undefined, { month: 'short' });
+    const short = m => monthDate(m).toLocaleDateString(L.LOCALE, { month: 'short' });
     const cols = rows.map(r => {
       const col = el('div', { class: 'chart-col', title: r.known ? `${formatMonthLabel(r.month)}: ${fmt(r.net)}` : `${formatMonthLabel(r.month)}: not scanned` });
       const over = budget > 0 ? Math.max(0, r.net - budget) : 0;
@@ -594,12 +601,12 @@
   }
 
   function formatMonthLabel(ym) {
-    return monthDate(ym).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    return monthDate(ym).toLocaleDateString(L.LOCALE, { month: 'long', year: 'numeric' });
   }
 
   function formatDay(iso) {
     const [y, m, d] = iso.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+    return new Date(y, m - 1, d).toLocaleDateString(L.LOCALE, { weekday: 'long', month: 'short', day: 'numeric' });
   }
 
   function setSite(origin) {

@@ -19,20 +19,20 @@ globalThis.CartWatchViews = (() => {
     d.origin = d.amazonOrigin || 'https://www.amazon.com';
     d.symbol = L.ORIGINS[d.origin].symbol;
     d.orders = L.ordersForSite(d.orders, d.origin);
-    d.settings = { ...L.DEFAULT_SETTINGS, ...d.settings };
+    d.settings = L.settingsFor(d.origin, d.settings);
     return d;
   };
   const shortDate = iso => {
     const [y, m, d] = iso.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return new Date(y, m - 1, d).toLocaleDateString(L.LOCALE, { month: 'short', day: 'numeric' });
   };
   const monthYear = iso => {
     const [y, m] = iso.split('-').map(Number);
-    return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+    return new Date(y, m - 1, 1).toLocaleDateString(L.LOCALE, { month: 'short', year: 'numeric' });
   };
   const longDate = iso => {
     const [y, m, d] = iso.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    return new Date(y, m - 1, d).toLocaleDateString(L.LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
   };
   const tsDate = ts => shortDate(L.ymd(new Date(ts)));
   const orderName = o => (o.productNames?.length > 1 ? `${o.productNames[0]} +${o.productNames.length - 1} more` : o.productName || 'Unknown order');
@@ -86,7 +86,7 @@ globalThis.CartWatchViews = (() => {
     return el('li', { class: 'hold' + (due ? ' hold-due' : '') },
       el('div', { class: 'hold-top' },
         el('div', { class: 'date-tile', 'aria-hidden': 'true' },
-          el('b', {}, when.toLocaleDateString(undefined, { month: 'short' })), el('span', {}, String(when.getDate()))),
+          el('b', {}, when.toLocaleDateString(L.LOCALE, { month: 'short' })), el('span', {}, String(when.getDate()))),
         el('div', { class: 'hold-text' },
           el('div', { class: 'hold-name', title: h.title }, h.title),
           el('div', { class: 'hold-when', title: tsDate(h.dueAt) }, due ? `Your wait ended ${tsDate(h.dueAt)}. Still want it?` : `Decide ${L.untilText(h.dueAt)}`),
@@ -155,13 +155,13 @@ globalThis.CartWatchViews = (() => {
     let month = null;
     for (const o of s.refunded) {
       if (o.date.slice(0, 7) !== month) {
-        const label = new Date(`${o.date.slice(0, 7)}-01T00:00`).toLocaleDateString(undefined,
+        const label = new Date(`${o.date.slice(0, 7)}-01T00:00`).toLocaleDateString(L.LOCALE,
           { month: 'long', year: o.date.startsWith(String(new Date().getFullYear())) ? undefined : 'numeric' });
         nodes.push(el('h2', { class: 'day' }, month === null ? `Ordered in ${label}` : label));
         month = o.date.slice(0, 7);
       }
       nodes.push(!(o.refundedAmount > 0) ? row(o, 'partly refunded, amount not shown', null)
-        : row(o, o.refundedAmount >= o.amount ? 'fully refunded' : 'partly refunded', o.refundedAmount));
+        : row(o, (o.refundedAmount >= o.amount ? 'fully refunded' : 'partly refunded') + (o.refundToBalance > 0 ? ' to your balance' : ''), o.refundedAmount));
     }
     $('returns-list').replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'empty' }, filtered ? 'No returns for the people you picked.' : 'Returns and refunds will show up here after a scan.')]));
   }

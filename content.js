@@ -20,6 +20,7 @@
         nextUrl: getNextUrl(),
         totalCount: getTotalCount(),
         isOrdersPage: isOrdersPage(),
+        lang: document.documentElement.lang || '',
         // Which page this is, when Amazon keeps that in the address.
         year: parseInt(query.get('timeFilter')?.match(/^year-(\d{4})$/)?.[1], 10) || null,
         startIndex: query.has('startIndex') ? parseInt(query.get('startIndex'), 10) || 0 : null,
@@ -222,7 +223,7 @@
       }
       if (!shipTo) {
         const ct = (card.innerText || '').replace(/[ \t]+/g, ' ');
-        const sm = ct.match(/(?:Deliver(?:ed|ing|s)?\s+to|Ship(?:ped|ping)?\s+to)[:\s]+([A-Z][A-Za-z\s.'`\-]{2,50}?)(?:\n|$)/im);
+        const sm = ct.match(/(?:Deliver(?:ed|ing|s)?\s+to|Dispatch(?:ed|ing)?\s+to|Ship(?:ped|ping)?\s+to)[:\s]+([A-Z][A-Za-z\s.'`\-]{2,50}?)(?:\n|$)/im);
         if (sm) shipTo = sm[1].trim() || null;
       }
     }

@@ -5,12 +5,14 @@
 globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   const DAY = 24 * 60 * 60 * 1000;
 
+  // pauseMin: the smallest purchase worth pausing for, unless the user picks their own.
+  // balancePage: whether the site has a gift card balance page. India uses Amazon Pay.
   const ORIGINS = {
-    'https://www.amazon.com':    { symbol: '$', label: 'USD' },
-    'https://www.amazon.co.uk':  { symbol: '£', label: 'GBP' },
-    'https://www.amazon.ca':     { symbol: '$', label: 'CAD' },
-    'https://www.amazon.com.au': { symbol: '$', label: 'AUD' },
-    'https://www.amazon.in':     { symbol: '₹', label: 'INR' },
+    'https://www.amazon.com':    { symbol: '$', label: 'USD', pauseMin: 25, balancePage: true },
+    'https://www.amazon.co.uk':  { symbol: '£', label: 'GBP', pauseMin: 20, balancePage: true },
+    'https://www.amazon.ca':     { symbol: '$', label: 'CAD', pauseMin: 35, balancePage: true },
+    'https://www.amazon.com.au': { symbol: '$', label: 'AUD', pauseMin: 35, balancePage: true },
+    'https://www.amazon.in':     { symbol: '₹', label: 'INR', pauseMin: 1000, balancePage: false },
   };
 
   const DEFAULT_SETTINGS = {
@@ -21,7 +23,13 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     autoRefresh: true,  // refresh order totals in the background while on Amazon
   };
 
+  const settingsFor = (origin, saved) => ({ ...DEFAULT_SETTINGS, pauseMin: ORIGINS[origin]?.pauseMin ?? DEFAULT_SETTINGS.pauseMin, ...saved });
+
   // --- Dates ---
+
+  // CartWatch is written in English, so dates are too. English speakers get their own
+  // region's order; undefined means the browser's language.
+  const LOCALE = /^en/i.test(globalThis.navigator?.language || 'en') ? undefined : 'en-US';
 
   function ymd(d) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -48,13 +56,19 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return m ? parseFloat(m[0]) : null;
   }
 
+  // 1234567 as 1,234,567, or as 12,34,567 in rupees.
+  function group(symbol, digits) {
+    if (symbol !== '₹') return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return digits.length <= 3 ? digits : digits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + digits.slice(-3);
+  }
   function fmtMoney(symbol, n) {
-    return symbol + Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const [whole, cents] = Math.abs(n).toFixed(2).split('.');
+    return `${symbol}${group(symbol, whole)}.${cents}`;
   }
 
   // Adds up explicit "Refund ... $X.XX" amounts in an order card's text.
   function sumRefunds(text) {
-    const re = /\b(?:Item\s+refund|Refund(?:ed|\s+(?:issued|complete|total|received|amount))?)\s*[:\-]?\s*[$£₹]\s*(\d[\d,]*(?:\.\d{1,2})?)/gi;
+    const re = /\b(?:Item\s+refund|Refund(?:ed|\s+(?:issued|complete|total|received|amount))?)\s*[:\-]?\s*(?:CDN|CA|AU)?\s?[$£₹]\s*(\d[\d,]*(?:\.\d{1,2})?)/gi;
     let sum = 0, m;
     while ((m = re.exec(text || '')) !== null) sum += parseFloat(m[1].replace(/,/g, ''));
     return sum;
@@ -63,7 +77,12 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // Money counts when it leaves the user's bank or card. Amazon shows $0.00 when a gift
   // card balance or points covered the whole order; a reload counts when it is bought.
   const isFreeOfCharge = o => !o.cancelled && !o.totalMissing && o.amount === 0;
-  const netAmount = o => Math.max(0, (o.amount || 0) - (o.refundedAmount || 0));
+  // A refund only gives money back when it goes to the card. One that went to the Amazon
+  // balance is still money spent at Amazon.
+  // What was really paid for an order, however it was paid. Used to compare prices.
+  const fullPrice = o => Math.round(((o.amount || 0) + (o.paidFromBalance || 0)) * 100) / 100;
+  const refundedToCard = o => Math.max(0, (o.refundedAmount || 0) - (o.refundToBalance || 0));
+  const netAmount = o => Math.max(0, (o.amount || 0) - refundedToCard(o));
 
   function budgetSummary(orders, budget, now = new Date()) {
     const ym = ymd(now).slice(0, 7);
@@ -79,6 +98,62 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
       pct: budget > 0 ? (spent / budget) * 100 : 0,
       daysLeft: lastDay - now.getDate() + 1, // counts today
     };
+  }
+
+  // --- Gift card balance ---
+
+  // What a line on the balance page is: money used, a refund, a reload or a gift card.
+  function balanceKind(description, amount) {
+    if (/^\s*[-−(]/.test(amount)) return 'used';
+    return /refund/i.test(description) ? 'refund' : /reload|top.?up/i.test(description) ? 'reload' : 'added';
+  }
+
+  const balanceKey = e => [e.date, e.kind, e.amount, e.closing, e.orderId].join('|');
+
+  // Adds freshly read lines to the saved ones. The page is newest first, and recent
+  // amounts can still change, so what was read replaces everything as new or newer.
+  function mergeBalance(saved, read) {
+    if (!read.length) return saved;
+    const oldest = read.reduce((d, e) => (e.date < d ? e.date : d), read[0].date);
+    const keys = new Set(read.map(balanceKey));
+    return [...read, ...saved.filter(e => e.date < oldest || (e.date === oldest && !keys.has(balanceKey(e))))];
+  }
+
+  // Works out from the balance page how much of each order was paid from the balance and
+  // how much of its refund went back there. Refund lines have no order number, so they are
+  // matched by exact amount to an order from the 120 days before. An order paid from the
+  // balance is tried first, because its refund always goes back to the balance.
+  function matchBalance(orders, entries) {
+    const list = Object.values(orders || {}).filter(o => o.id && o.date), byId = new Map(list.map(o => [o.id, o]));
+    const cents = n => Math.round((n || 0) * 100);
+    const paid = {}, back = {}, settled = new Set();
+    for (const e of entries) if (e.kind === 'used' && e.orderId) paid[e.orderId] = (paid[e.orderId] || 0) + cents(e.amount);
+    const daysAfter = (o, e) => (Date.parse(e.date) - Date.parse(o.date)) / DAY;
+    const near = (o, e) => { const d = daysAfter(o, e); return d >= 0 && d <= 120; };
+    const sentBack = o => o.cancelled || o.returnStarted || o.refundComplete || o.refundUnknown || o.refundedAmount > 0;
+    let unmatched = 0;
+    for (const e of entries.filter(e => e.kind === 'refund').sort((a, b) => a.date.localeCompare(b.date))) {
+      const amount = cents(e.amount);
+      const pick = test => list.filter(o => !settled.has(o.id) && near(o, e) && sentBack(o) && test(o))
+        .sort((a, b) => daysAfter(a, e) - daysAfter(b, e))[0];
+      const own = pick(o => paid[o.id] === amount);
+      const o = own || pick(o => o.refundedAmount > 0 && !o.cancelled && (cents(o.refundedAmount) === amount || cents(o.refundedAmount) + (paid[o.id] || 0) === amount));
+      if (!o) { unmatched++; continue; }
+      settled.add(o.id);
+      if (!own) back[o.id] = cents(o.refundedAmount);
+    }
+    const money = m => Object.fromEntries(Object.entries(m).filter(([id]) => byId.has(id)).map(([id, c]) => [id, c / 100]));
+    return { paid: money(paid), back: money(back), unmatched };
+  }
+
+  // Puts the result on the orders, clearing what an earlier match said.
+  function applyBalance(orders, origin, entries) {
+    const { paid, back } = matchBalance(ordersForSite(orders, origin), entries);
+    return Object.fromEntries(Object.entries(orders).map(([k, o]) => {
+      if (o.origin && o.origin !== origin) return [k, o];
+      const { paidFromBalance, refundToBalance, ...rest } = o;
+      return [k, { ...rest, ...(paid[o.id] && { paidFromBalance: paid[o.id] }), ...(back[o.id] && { refundToBalance: back[o.id] }) }];
+    }));
   }
 
   // --- Scan freshness ---
@@ -158,7 +233,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   }
 
   // Orders placed on one Amazon site, so pounds are never added to dollars. Orders
-  // saved before 1.4 have no site recorded and count toward whichever is in use.
+  // saved before 2.0 have no site recorded and count toward whichever is in use.
   function ordersForSite(orders, origin) {
     return Object.fromEntries(Object.entries(orders || {}).filter(([, o]) => !o.origin || o.origin === origin));
   }
@@ -208,7 +283,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // only shows order totals, so only single-product orders can be compared.
   function repeatItems(orders, subs = {}) {
     const singles = Object.values(orders || {}).filter(o =>
-      o.date && !o.cancelled && o.amount > 0 && o.productNames?.length === 1);
+      o.date && !o.cancelled && fullPrice(o) > 0 && o.productNames?.length === 1);
     const asinByName = {};
     for (const o of singles) {
       if (o.asins?.length === 1) asinByName[nameKey(o.productNames[0])] = o.asins[0];
@@ -224,7 +299,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
       if (buys.length < 2) continue;
       buys.sort((a, b) => a.date.localeCompare(b.date));
       const first = buys[0], last = buys[buys.length - 1];
-      const ratio = last.amount / first.amount;
+      const ratio = fullPrice(last) / fullPrice(first);
       const multiple = ratio >= 1 ? ratio : 1 / ratio;
       items.push({
         key: asin || nameKey(last.productNames[0]),
@@ -232,9 +307,9 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
         asin,
         name: last.productNames[0],
         count: buys.length,
-        first: { date: first.date, amount: first.amount },
-        last: { date: last.date, amount: last.amount },
-        buys: buys.map(o => ({ date: o.date, amount: o.amount })),
+        first: { date: first.date, amount: fullPrice(first) },
+        last: { date: last.date, amount: fullPrice(last) },
+        buys: buys.map(o => ({ date: o.date, amount: fullPrice(o) })),
         changePct: (ratio - 1) * 100,
         // About 2x, 3x... is more likely a different quantity than a price rise. Allows
         // for a small price change on top, such as two for $8.00 after one for $3.87.
@@ -316,7 +391,8 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // Finds "Subtotal (3 items): $45.99" in a block of page text. Needs the cents,
   // because Amazon also draws prices as "$45" and "99" with nothing between them.
   function cartTotalFromText(text) {
-    const m = (text || '').match(/subtotal[^$£₹]{0,60}[$£₹]\s*(\d[\d,]*\.\d{2})/i);
+    const m = (text || '').match(/subtotal[^$£₹]{0,60}[$£₹]\s*(\d[\d,]*\.\d{2})/i)
+      || (text || '').match(/subtotal[^$£₹]{0,60}₹\s*(\d[\d,]*)(?![\d.,])/i); // rupee prices often have no paise
     return m ? parseFloat(m[1].replace(/,/g, '')) : null;
   }
 
@@ -328,7 +404,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
       if (!best || o.date > best.date) best = o;
     }
     if (!best) return null;
-    return { date: best.date, amount: best.productNames?.length === 1 ? best.amount : null };
+    return { date: best.date, amount: (best.productNames?.length === 1 && fullPrice(best)) || null };
   }
 
   function similarSearchUrl(origin, name) {
@@ -367,7 +443,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // --- Wording and bars ---
 
   function fmtWhole(symbol, n) {
-    return symbol + Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return symbol + group(symbol, String(Math.round(Math.abs(n))));
   }
 
   // "today", "tomorrow", "in 5 days", "in 2 weeks", "in 1 month"
@@ -468,7 +544,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     if (o.cancelled) return 'Cancelled';
     if (isReturnPending(o)) return 'Return in progress';
     if (o.refundUnknown && !(o.refundedAmount > 0)) return 'Partly refunded, amount not shown by Amazon';
-    if (o.refundedAmount > 0) return o.refundedAmount >= o.amount ? 'Refunded' : 'Partly refunded';
+    if (o.refundedAmount > 0) return (o.refundedAmount >= o.amount ? 'Refunded' : 'Partly refunded') + (o.refundToBalance > 0 ? ' to Amazon balance' : '');
     if (isFreeOfCharge(o)) return 'Nothing charged to card';
     return '';
   }
@@ -484,6 +560,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     { title: 'Recipient', optional: true, get: o => o.shipTo || '' },
     { title: 'Payment method', optional: true, get: o => o.paymentMethod || '' },
     { title: 'Order total', get: o => (o.amount || 0).toFixed(2) },
+    { title: 'Paid from balance', optional: true, get: o => (o.paidFromBalance ? o.paidFromBalance.toFixed(2) : '') },
     { title: 'Refunded', get: o => (o.refundedAmount || 0).toFixed(2) },
     { title: 'Net', get: o => netAmount(o).toFixed(2) },
     { title: 'Status', get: o => orderStatus(o) },
@@ -523,7 +600,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   }
 
   return {
-    DAY, ORIGINS, DEFAULT_SETTINGS,
+    DAY, LOCALE, ORIGINS, DEFAULT_SETTINGS, settingsFor, balanceKind, balanceKey, mergeBalance, matchBalance, applyBalance, refundedToCard, fullPrice,
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,

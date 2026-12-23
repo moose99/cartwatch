@@ -161,8 +161,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startScan') {
     beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth, { force: !!msg.force, all: !!msg.all }).catch(console.error);
   }
-  if (msg.type === 'pageScraped' && scanState && sender.tab?.id === scanState.tabId) {
+  if (msg.type === 'pageScraped' && scanState && scanState.phase !== 'balance' && sender.tab?.id === scanState.tabId) {
     handlePageScraped(msg).catch(console.error);
+  }
+  if (msg.type === 'balanceScraped' && scanState?.phase === 'balance' && sender.tab?.id === scanState.tabId) {
+    handleBalancePage(msg).catch(console.error);
   }
   if (msg.type === 'pageLoaded' && scanState && sender.tab?.id === scanState.tabId) {
     armPageTimer(); // it loaded, so give it the full time again to show the orders
@@ -207,6 +210,8 @@ async function pageOverdue(step) {
   const timer = pageTimer, scan = scanState;
   const tab = await chrome.tabs.get(scan.tabId).catch(() => null);
   if (scanState !== scan || pageTimer !== timer) return; // the page arrived meanwhile
+  // The orders are already saved, so a missing balance page never fails the scan.
+  if (scan.phase === 'balance' && (step >= 2 || /\/(ap|gp\/sign-in)\//i.test(tab?.url || ''))) return finishBalance(false);
   if (tab?.url && /\/(ap\/signin|ap\/identifierselect|gp\/sign-in)/i.test(tab.url)) {
     return failScan('You are not signed in to Amazon. Please sign in to Amazon in any tab, then click Update orders again.', true);
   }
@@ -314,6 +319,7 @@ async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all 
     baseUrl,
     startedAt: Date.now(),
     begunAt: Date.now(),
+    requestedStart: startMonth, // before settled months are skipped
     overallStartMonth: startMonth,
     overallTargetMonth: targetMonth,
     segments: [],              // remaining year-segments, oldest first
@@ -414,7 +420,7 @@ async function navigateToStartIndex(startIndex) {
   armPageTimer();
 }
 
-async function handlePageScraped({ orders, cards, totalCount, isOrdersPage, year, startIndex }) {
+async function handlePageScraped({ orders, cards, totalCount, isOrdersPage, year, startIndex, lang }) {
   // A late answer from a page we have already moved on from.
   if ((year && year !== scanState.year) || (startIndex !== null && startIndex !== scanState.currentStartIndex)) return;
   clearPageTimer();
@@ -435,6 +441,11 @@ async function handlePageScraped({ orders, cards, totalCount, isOrdersPage, year
           .every(m => L.monthIsFresh(m, scanState.completedMonths[L.monthKey(scanState.baseUrl, m)], totalCount))) {
       return finalizeSegment({ upToDate: true });
     }
+  }
+
+  // CartWatch knows Amazon's English wording only.
+  if (lang && !/^en/i.test(lang) && !orders.length && (cards.length || totalCount === null)) {
+    return failScan('CartWatch can only read Amazon in English. Change the language at the top of the Amazon page, then try again.');
   }
 
   // Not the order list at all. Stop and say so instead of reporting "no orders".
@@ -613,6 +624,67 @@ async function finalizeSegment(opts = {}) {
   if (scanState.segments.length > 0) {
     return startSegment();
   }
+  return startBalance();
+}
+
+// --- Gift card balance ---
+
+// After the orders, reads the gift card balance page if any order could involve it: one
+// that cost nothing, or one that was refunded. Goes back as far as the scan was asked to.
+async function startBalance() {
+  const { baseUrl, didWork } = scanState;
+  if (!didWork || !L.ORIGINS[baseUrl]?.balancePage) return finishScan();
+  const { orders, balance } = await chrome.storage.local.get({ orders: {}, balance: {} });
+  if (!Object.values(L.ordersForSite(orders, baseUrl)).some(o => L.isFreeOfCharge(o) || o.refundedAmount > 0)) return finishScan();
+  const saved = balance[baseUrl] || { from: null, entries: [] };
+  Object.assign(scanState, {
+    phase: 'balance',
+    ledger: { saved, known: new Set(saved.entries.map(L.balanceKey)), read: [], pages: 0, want: `${scanState.requestedStart}-01` },
+  });
+  await chrome.storage.local.set({ scanStatus: { ...runningStatus(), balance: true } });
+  await openBalancePage(`${baseUrl}/gc/balance`);
+}
+
+async function openBalancePage(url) {
+  scanState.askedAt = Date.now();
+  await chrome.tabs.update(scanState.tabId, { url });
+  armPageTimer();
+}
+
+async function handleBalancePage({ found, entries, next }) {
+  clearPageTimer();
+  const { ledger, baseUrl } = scanState;
+  scanState.pages++;
+  scanState.startedAt = Date.now();
+  if (!found) return finishBalance(false);
+  ledger.pages++;
+  ledger.read.push(...entries);
+  ledger.met ||= entries.some(e => ledger.known.has(L.balanceKey(e)));
+  const oldest = entries.at(-1)?.date;
+  // Stop once this reaches back far enough and leaves no gap before what was saved.
+  const covered = ledger.met && ledger.saved.from <= ledger.want;
+  const reached = covered || (oldest && oldest < ledger.want && (ledger.met || !ledger.known.size));
+  if (reached || !next || !entries.length || ledger.pages >= 40 || !next.startsWith(`${baseUrl}/gc/balance`)) {
+    return finishBalance(true, covered || reached || !next);
+  }
+  return openBalancePage(next);
+}
+
+// complete: whether it was read all the way back, so the next scan can stop early.
+async function finishBalance(ok, complete = false) {
+  clearPageTimer();
+  if (ok) {
+    const { baseUrl, ledger } = scanState;
+    const { orders, balance } = await chrome.storage.local.get({ orders: {}, balance: {} });
+    const entries = L.mergeBalance(ledger.saved.entries, ledger.read);
+    const from = !complete ? ledger.saved.from : ledger.saved.from && ledger.saved.from < ledger.want ? ledger.saved.from : ledger.want;
+    await chrome.storage.local.set({
+      balance: { ...balance, [baseUrl]: { from: from || '9999-99-99', entries } },
+      orders: L.applyBalance(orders, baseUrl, entries),
+    });
+  } else {
+    scanState.balanceFailed = true;
+  }
   return finishScan();
 }
 
@@ -623,7 +695,7 @@ async function finishScan() {
   // synchronously, and that listener nulls scanState if tabId still matches.
   scanState.tabId = null;
   if (tabId) { try { await chrome.tabs.remove(tabId); } catch (e) {} }
-  const { cumScanned: scanned, cumMonthFound: monthFound, overallStartMonth, overallTargetMonth, didWork, cumUnread, skippedMonths } = scanState;
+  const { cumScanned: scanned, cumMonthFound: monthFound, overallStartMonth, overallTargetMonth, didWork, cumUnread, skippedMonths, balanceFailed } = scanState;
   const storageUpdate = { scanTabId: null };
   if (!didWork) {
     storageUpdate.scanStatus = { scanning: false, upToDate: true };
@@ -633,6 +705,7 @@ async function finishScan() {
       ...scanStats(),
     };
     if (skippedMonths) finalStatus.info = `Skipped ${skippedMonths} older ${skippedMonths === 1 ? 'month' : 'months'} already read in full.`;
+    if (balanceFailed) finalStatus.info = "Couldn't read your gift card balance page, so refunds to your balance may be missing from your spending.";
     if (cumUnread) finalStatus.info = `${cumUnread} ${cumUnread === 1 ? 'order' : 'orders'} couldn't be read, so your totals may be too low. Try again later.`;
     if (monthFound === 0) {
       const label = overallStartMonth === overallTargetMonth ? overallTargetMonth : `${overallStartMonth} to ${overallTargetMonth}`;
@@ -665,7 +738,7 @@ async function closeBoughtHolds(origin) {
 // every 12 hours, and only after they have scanned this Amazon site themselves.
 async function autoRefresh(origin) {
   const d = await chrome.storage.local.get({ settings: {}, lastScan: 0, lastAutoRefresh: 0, amazonOrigin: null, orders: {} });
-  if (!{ ...L.DEFAULT_SETTINGS, ...d.settings }.autoRefresh) return;
+  if (!L.settingsFor(origin, d.settings).autoRefresh) return;
   if (!d.lastScan || d.amazonOrigin !== origin) return;
   const age = 12 * 60 * 60 * 1000;
   if (Date.now() - Math.max(d.lastScan, d.lastAutoRefresh) < age) return;
@@ -740,9 +813,9 @@ async function checkHoldPrice(id) {
   return priceNow;
 }
 
-// 1.4 fixed how dates, refunds and some totals are read. Forget which months were
+// 2.0 fixed how dates, refunds and some totals are read. Forget which months were
 // finished so they are read again; saved orders stay and are corrected in place.
-// Orders saved before 1.4 also get the site they came from.
+// Orders saved before 2.0 also get the site they came from.
 chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
   const [major, minor] = (previousVersion || '').split('.').map(Number);
   if (reason === 'update' && major === 1 && minor < 4) {

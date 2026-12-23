@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CartWatch - Amazon Budget & Spending Tracker",
-  "version": "1.4.0",
+  "version": "2.0",
   "description": "Amazon budget and spending tracker: monitor monthly spend, view spending trends, filter orders, and track refunds. Data stays local.",
   "permissions": [
     "storage",
@@ -41,6 +41,19 @@
       "js": [
         "lib.js",
         "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.amazon.com/gc/balance*",
+        "https://www.amazon.co.uk/gc/balance*",
+        "https://www.amazon.ca/gc/balance*",
+        "https://www.amazon.com.au/gc/balance*"
+      ],
+      "js": [
+        "lib.js",
+        "balance.js"
       ],
       "run_at": "document_idle"
     },

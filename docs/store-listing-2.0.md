@@ -1,4 +1,4 @@
-# Chrome Web Store listing draft for 1.4
+# Chrome Web Store listing draft for 2.0
 
 Nothing here is live. The title and short description come from `name` and `description` in `manifest.json`, which still hold the old text.
 
@@ -16,7 +16,7 @@ Spending more on Amazon than you meant to? CartWatch shows what's left in your m
 
 STOP IMPULSE BUYS
 • See your budget on every Amazon page
-• For purchases of $25 or more, Buy Now and Proceed to checkout pause first and show what the purchase does to your month
+• For larger purchases, Buy Now and Proceed to checkout pause first and show what the purchase does to your month
 • Not sure? Hold the item for 2 days, 1 week, 2 weeks or 1 month
 • When the wait is over, CartWatch asks if you still want it and checks whether the price changed
 • See the total of everything you decided to skip
@@ -40,8 +40,8 @@ PRIVATE
 GOOD TO KNOW
 • Works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.
 • Money counts when it leaves your bank or card. Balance reloads count when you buy them; purchases paid with your balance, a gift card or points count as $0.
-• You're always in control: change the $25 minimum or turn off the pause in Settings.
-• Supports amazon.com, amazon.co.uk, amazon.ca, amazon.com.au and amazon.in.
+• You're always in control: change the minimum amount or turn off the pause in Settings.
+• Supports amazon.com, amazon.co.uk, amazon.ca, amazon.com.au and amazon.in, in English.
 
 CartWatch is an independent project and is not affiliated with Amazon.
 
@@ -49,7 +49,7 @@ CartWatch is an independent project and is not affiliated with Amazon.
 
 - **alarms** (new): checks twice an hour whether an item on hold has reached the date the user picked.
 - **notifications** (new, optional): shows a reminder when a hold ends. Only requested if the user clicks "Turn on".
-- **Amazon site access** (same sites as before, now used on more pages): shows the budget strip, pauses purchase buttons, reads order history, and checks the price of items on hold.
+- **Amazon site access** (same sites as before, now used on more pages): shows the budget strip, pauses purchase buttons, reads order history and gift card balance activity, and checks the price of items on hold.
 
 ## Before publishing
 

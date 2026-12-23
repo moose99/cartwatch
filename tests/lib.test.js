@@ -297,3 +297,57 @@ test('orders covered by a balance or points are named, not mistaken for free or 
   assert.equal(L.isFreeOfCharge({ amount: 0, totalMissing: true }), false);
   assert.equal(L.isFreeOfCharge({ amount: 5 }), false);
 });
+
+test('money and settings follow each Amazon site', () => {
+  assert.equal(L.fmtMoney('₹', 1234567.5), '₹12,34,567.50');
+  assert.equal(L.fmtMoney('₹', 999), '₹999.00');
+  assert.equal(L.fmtWhole('₹', 100000), '₹1,00,000');
+  assert.equal(L.fmtMoney('£', 1234567.5), '£1,234,567.50');
+  assert.equal(L.parseAmount('₹1,23,456.00'), 123456);
+  assert.equal(L.parseAmount('CDN$ 1,234.50'), 1234.5);
+  assert.equal(L.sumRefunds('Refund issued: CDN$ 12.50'), 12.5);
+  assert.equal(L.cartTotalFromText('Subtotal (3 items): ₹1,24,999.00'), 124999);
+  assert.equal(L.cartTotalFromText('Subtotal (3 items): ₹1,299'), 1299);
+  for (const d of ['21 December 2026', 'December 21, 2026', '21 Dec 2026', '21 Dec. 2026', 'Mon, 21 Dec 2026']) assert.equal(L.parseOrderDate(d), '2026-12-21', d);
+  assert.equal(L.parseOrderDate('9 Sept 2026'), '2026-09-09');
+  assert.equal(L.settingsFor('https://www.amazon.in', {}).pauseMin, 1000);
+  assert.equal(L.settingsFor('https://www.amazon.in', { pauseMin: 500 }).pauseMin, 500);
+  assert.equal(L.settingsFor('https://www.amazon.com', undefined).pauseMin, 25);
+});
+
+test('refunds to the Amazon balance are matched to orders and still count as spending', () => {
+  assert.equal(L.balanceKind('Refund from Amazon.com order', '$9.99'), 'refund');
+  assert.equal(L.balanceKind('Gift Card applied to Amazon.com order', '-$6.77'), 'used');
+  assert.equal(L.balanceKind('Gift Card Balance added from Reload', '$100.00'), 'reload');
+  assert.equal(L.balanceKind('Gift Card added', '$50.00'), 'added');
+  const O = 'https://www.amazon.com', e = (date, kind, amount, orderId = null) => ({ date, kind, amount, closing: 0, orderId });
+  const o = (id, date, amount, x = {}) => ({ [id]: { id, date, amount, refundedAmount: 0, origin: O, ...x } });
+  const orders = {
+    ...o('card', '2026-12-06', 9.99, { refundedAmount: 9.99, refundComplete: true }),    // refunded to the balance
+    ...o('later', '2026-12-14', 9.99, { refundedAmount: 9.99, refundComplete: true }),   // ordered after that refund
+    ...o('tocard', '2026-12-03', 22.55, { refundedAmount: 22.55, refundComplete: true }),
+    ...o('free', '2026-11-19', 0),
+    ...o('freeback', '2026-11-20', 0, { refundComplete: true }),                         // paid from the balance, then returned
+    ...o('twin', '2026-11-21', 15, { refundedAmount: 15, refundComplete: true }),        // same amount, refunded to the card
+    ...o('mixed', '2026-11-22', 4.56, { refundedAmount: 4.56, refundComplete: true }),
+  };
+  const entries = [e('2026-12-12', 'refund', 9.99), e('2026-12-01', 'refund', 15), e('2026-12-02', 'refund', 8.47), e('2026-12-01', 'refund', 77),
+    e('2026-11-19', 'used', 6.77, 'free'), e('2026-11-20', 'used', 15, 'freeback'), e('2026-11-22', 'used', 3.91, 'mixed'), e('2026-11-22', 'used', 5, 'elsewhere')];
+  const m = L.matchBalance(orders, entries);
+  assert.deepEqual(m.back, { card: 9.99, mixed: 4.56 });
+  assert.deepEqual(m.paid, { free: 6.77, freeback: 15, mixed: 3.91 });
+  assert.equal(m.unmatched, 1);
+  const a = L.applyBalance({ ...orders, uk: { id: 'uk', date: '2026-12-01', amount: 9.99, refundedAmount: 9.99, origin: 'https://www.amazon.co.uk' } }, O, entries);
+  assert.equal(L.netAmount(a.card), 9.99);
+  assert.equal(L.netAmount(a.tocard), 0);
+  assert.equal(L.netAmount(a.uk), 0);
+  assert.equal(L.fullPrice(a.mixed), 8.47);
+  assert.equal(L.applyBalance(a, O, []).card.refundToBalance, undefined);
+});
+
+test('balance lines read again replace the saved ones without repeats', () => {
+  const e = (date, amount) => ({ date, kind: 'used', amount, closing: 0, orderId: null });
+  const saved = [e('2026-12-10', 5), e('2026-12-01', 4), e('2026-12-01', 3), e('2026-11-01', 2)];
+  assert.deepEqual(L.mergeBalance(saved, [e('2026-12-20', 9), e('2026-12-10', 6), e('2026-12-01', 4)]).map(x => x.amount), [9, 6, 4, 3, 2]);
+  assert.deepEqual(L.mergeBalance(saved, []), saved);
+});

@@ -26,7 +26,7 @@
   function load() {
     chrome.storage.local.get(KEYS, d => {
       if (chrome.runtime.lastError) return;
-      state = { ...d, orders: L.ordersForSite(d.orders, origin), settings: { ...L.DEFAULT_SETTINGS, ...d.settings } };
+      state = { ...d, orders: L.ordersForSite(d.orders, origin), settings: L.settingsFor(origin, d.settings) };
       // Totals belong to one Amazon site. Do not show dollars on a page priced in pounds.
       state.summary = d.budget > 0 && (!d.amazonOrigin || d.amazonOrigin === origin)
         ? L.budgetSummary(state.orders, d.budget) : null;
@@ -339,7 +339,7 @@
   const productKey = p => (p ? `${p.asin}|${p.price}` : '');
   const prettyDate = iso => {
     const [y, m, d] = iso.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: y === new Date().getFullYear() ? undefined : 'numeric' });
+    return new Date(y, m - 1, d).toLocaleDateString(L.LOCALE, { month: 'short', day: 'numeric', year: y === new Date().getFullYear() ? undefined : 'numeric' });
   };
 
   // Amazon swaps size and color without a page load, so watch for a new product or price.
@@ -383,7 +383,7 @@
   function openDialog({ kind, product, items = [], amount, hold, button }) {
     closeDialog();
     const s = state.summary;
-    const month = new Date().toLocaleDateString(undefined, { month: 'long' });
+    const month = new Date().toLocaleDateString(L.LOCALE, { month: 'long' });
     const head = el('div', { class: 'dhead' },
       el('div', { class: 'brand' }, logo(24), 'CartWatch', el('span', {}, 'Your budget extension')),
       el('h2', {}, kind === 'hold' ? 'How long do you want to wait?' : kind === 'cart' ? 'Ready to check out?' : 'Do you need this now?'),
@@ -474,7 +474,7 @@
   // The four waiting times, each with the date it ends.
   function dayButtons(onPick) {
     return el('div', { class: 'days' }, ...HOLD_CHOICES.map(([n, label]) => el('button', { onclick: () => onPick(n, label) }, label,
-      el('span', {}, new Date(Date.now() + n * L.DAY).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })))));
+      el('span', {}, new Date(Date.now() + n * L.DAY).toLocaleDateString(L.LOCALE, { weekday: 'short', month: 'short', day: 'numeric' })))));
   }
 
   // Lets the user put cart items on hold. CartWatch never edits the cart itself, so

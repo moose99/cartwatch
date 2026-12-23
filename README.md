@@ -11,6 +11,7 @@ Chrome MV3 extension that tracks Amazon spending against a monthly budget and pa
 - `background.js` - Service worker; drives the scan via a background browser tab, plus hold reminders and price checks
 - `page.js` - Injected into Amazon pages; budget strip and the pause at Buy Now and checkout
 - `content.js` - Injected into order-list pages; scrapes order cards and sends data to background
+- `balance.js` - Injected into the gift card balance page; reads which orders and refunds used the balance
 - `popup.js` / `popup.html` / `popup.css` - UI: budget progress bar, order list, recipient and payment filters, trends
 - `ui.js` - Icons, category tiles, budget bars and dropdown menus for the window
 - `views.js` - Holds, Returns and Prices tabs, plus the Export and Settings windows
@@ -20,7 +21,7 @@ Chrome MV3 extension that tracks Amazon spending against a monthly budget and pa
 
 ## Architecture
 
-CartWatch navigates Amazon order history pages using a content script which reads each page and sends order data back to the service worker to collect orders. Everything is stored locally in `chrome.storage.local`. The only network request CartWatch makes itself is to an Amazon product page, to check the price of an item on hold. No sensitive payment details are read, only Amazon's descriptive names (e.g. "Visa ending in 1234").
+CartWatch navigates Amazon order history pages using a content script which reads each page and sends order data back to the service worker to collect orders. After the orders it reads the gift card balance page, so a refund paid to the balance isn't treated as money back. Amazon doesn't say which order such a refund belongs to, so it is matched by amount and date (`matchBalance` in `lib.js`). Everything is stored locally in `chrome.storage.local`. The only network request CartWatch makes itself is to an Amazon product page, to check the price of an item on hold. No sensitive payment details are read, only Amazon's descriptive names (e.g. "Visa ending in 1234").
 
 See privacy policy for details:
 https://moose99.github.io/cartwatch/privacy-policy.html
