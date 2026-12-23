@@ -80,14 +80,32 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   // --- Scan freshness ---
 
-  // A month that was already scanned still has to be read again while refunds can
-  // reach it: the order count alone does not change when a refund is issued.
-  function monthIsFresh(ym, scannedAt, now = Date.now()) {
-    if (!scannedAt) return false;
-    const [y, m] = ym.split('-').map(Number);
-    const monthEnd = new Date(y, m, 1).getTime();
-    if (scannedAt > monthEnd + 90 * DAY) return true;
-    return now - scannedAt < 12 * 60 * 60 * 1000;
+  // completedMonths is keyed by site and month, because each Amazon site has its own
+  // orders. Each entry is { at: when it was read, total: the year's order count then }.
+  const monthKey = (origin, ym) => `${origin}|${ym}`;
+  const nextMonthStart = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 1).getTime(); };
+
+  // Whether a month can be skipped. A recent month must have been read against the
+  // same yearly order count (or there are new orders) and within 12 hours, because
+  // the count does not change when a refund is issued. An old month cannot change.
+  function monthIsFresh(ym, entry, total, now = Date.now()) {
+    if (!entry?.at) return false;
+    if (entry.at > nextMonthStart(ym) + 90 * DAY) return true;
+    return entry.total === total && now - entry.at < 12 * 60 * 60 * 1000;
+  }
+
+  // Whether an export can claim to have the whole month. A month read before it
+  // ended is missing whatever was ordered after that.
+  function monthIsCovered(ym, entry, now = Date.now()) {
+    if (!entry?.at) return false;
+    const end = nextMonthStart(ym);
+    return end > now ? now - entry.at < 12 * 60 * 60 * 1000 : entry.at >= end;
+  }
+
+  // Orders placed on one Amazon site, so pounds are never added to dollars. Orders
+  // saved before 1.4 have no site recorded and count toward whichever is in use.
+  function ordersForSite(orders, origin) {
+    return Object.fromEntries(Object.entries(orders || {}).filter(([, o]) => !o.origin || o.origin === origin));
   }
 
   // First month a refresh should cover: back to the oldest return still waiting
@@ -106,19 +124,19 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // --- Returns ---
 
   function isReturnPending(o) {
-    return !!o.returnStarted && !o.cancelled && !o.refundComplete && !(o.refundedAmount > 0);
+    return !!o.returnStarted && !o.cancelled && !o.refundComplete && !o.refundUnknown && !(o.refundedAmount > 0);
   }
 
   function returnsSummary(orders) {
     const byDate = (a, b) => b.date.localeCompare(a.date);
     const all = Object.values(orders || {}).filter(o => o.date && !o.cancelled);
     const pending = all.filter(isReturnPending).sort(byDate);
-    const refunded = all.filter(o => o.refundedAmount > 0).sort(byDate);
+    const refunded = all.filter(o => o.refundedAmount > 0 || o.refundUnknown).sort(byDate);
     return {
       pending,
       refunded,
       pendingTotal: pending.reduce((s, o) => s + (o.amount || 0), 0),
-      refundedTotal: refunded.reduce((s, o) => s + o.refundedAmount, 0),
+      refundedTotal: refunded.reduce((s, o) => s + (o.refundedAmount || 0), 0),
     };
   }
 
@@ -133,7 +151,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   // Finds products bought more than once and how their price moved. Order history
   // only shows order totals, so only single-product orders can be compared.
-  function repeatItems(orders) {
+  function repeatItems(orders, subs = {}) {
     const singles = Object.values(orders || {}).filter(o =>
       o.date && !o.cancelled && o.amount > 0 && o.productNames?.length === 1);
     const asinByName = {};
@@ -154,6 +172,8 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
       const ratio = last.amount / first.amount;
       const multiple = ratio >= 1 ? ratio : 1 / ratio;
       items.push({
+        key: asin || nameKey(last.productNames[0]),
+        subscribed: isSubscribed(last, subs),
         asin,
         name: last.productNames[0],
         count: buys.length,
@@ -165,6 +185,67 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
       });
     }
     return items.sort((a, b) => (a.quantityChanged - b.quantityChanged) || (b.changePct - a.changePct));
+  }
+
+  // Whether an order was a Subscribe & Save delivery. The user's own mark on a
+  // product (subs) wins over what the order page said.
+  function isSubscribed(o, subs = {}) {
+    if (o.productNames?.length === 1) {
+      for (const key of [o.asins?.length === 1 ? o.asins[0] : null, nameKey(o.productNames[0])]) {
+        if (key && typeof subs[key] === 'boolean') return subs[key];
+      }
+    }
+    return !!o.subscribeSave;
+  }
+
+  // Every typed word has to appear somewhere in the name, in any order.
+  function filterItems(items, { query = '', sort = 'increase', subsOnly = false } = {}) {
+    const words = nameKey(query).split(' ').filter(Boolean);
+    const out = items.filter(i => (!subsOnly || i.subscribed) && words.every(w => nameKey(i.name).includes(w)));
+    return sort === 'name' ? out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })) : out;
+  }
+
+  // --- Categories ---
+
+  // Amazon's order list has no categories, so this guesses from the product name.
+  // The first rule that matches wins, so specific rules come before general ones.
+  const CATEGORY_RULES = [
+    ['Pets', 'dogs?|cats?|kitten|puppy|feline|canine|pets?|kibble|litter|friskies|purina|iams|greenies|milk-bone|catnip|aquarium'],
+    ['Baby', 'baby|babies|diapers?|toddler|infant|pacifier|stroller'],
+    ['Gift cards', 'gift cards?|egift'],
+    ['Flowers & gifts', 'bouquets?|flowers?|greeting cards?|gift wrap|gift bags?'],
+    ['Health', 'vitamins?|supplements?|probiotics?|glucosamine|gummies|sudafed|ibuprofen|acetaminophen|aspirin|allergy|antacid|bandages?|first aid|sinus|congestion|cold and flu|melatonin|collagen|creatine|magnesium|fish oil|omega-3|thermometer|pain relief|capsules|softgels'],
+    ['Beauty & personal care', 'lipsticks?|lip balm|mascara|makeup|cosmetics?|sunscreens?|spf|moisturizers?|lotion|serum|skincare|skin care|dermaceuticals|cleanser|exfoliat\\w*|beauty|shampoo|conditioner|body wash|bar soap|deodorant|toothpaste|toothbrush\\w*|floss|mouthwash|razors?|shav\\w+|spa|hair|nail polish|perfume|cologne|beeswax|shea butter|almond oil|jojoba|essential oils?|carrier oil|cotton swabs'],
+    ['Household supplies', 'dishwasher|detergent|laundry|paper towels?|toilet paper|bath tissue|facial tissues?|trash bags?|garbage bags?|cleaners?|cleaning|disinfect\\w*|sponges?|dish soap|hand soap|bleach|fabric softener|dryer sheets|foil|plastic wrap|zipper bags|storage bags|napkins|batteries|light bulbs?'],
+    ['Clothing & shoes', 'shirts?|t-shirts?|pants|sweatpants|sweatshirts?|sweaters?|leggings|joggers?|shorts|jeans|socks?|shoes?|sneakers?|boots?|sandals|slippers|jackets?|coats?|hoodies?|dress|dresses|skirts?|bras?|underwear|boxers?|briefs|gloves|hats?|beanie|scarf|belts?|fleece|swimsuits?|pajamas'],
+    ['Kitchen', 'cookware|skillet|frying pan|saucepan|cutting boards?|knives|knife|blenders?|air fryer|coffee maker|espresso machine|kettle|mugs?|tumblers?|water bottles?|bakeware|spatulas?|measuring cups?|food storage|kitchen|can opener|toaster'],
+    ['Groceries', 'coffee|tea|snacks?|popcorn|chips|crackers|cookies|chocolate|candy|cereal|oatmeal|granola|protein|pasta|rice|beans|sauce|soup|broth|spices?|seasoning|salt|sugar|agave|honey|syrup|flour|olive oil|avocado oil|coconut oil|vinegar|nuts|almonds|cashews|peanuts?|peanut butter|sparkling|la croix|soda|juice|drink mix|electrolytes?|milk|cheese|gluten free|keto|gum|jerky|tuna|whole foods|amazon fresh'],
+    ['Electronics', 'usb|usb-c|hdmi|chargers?|charging|cables?|adapters?|bluetooth|wireless|earbuds|headphones?|speakers?|monitors?|keyboards?|mouse|laptops?|tablets?|ipad|iphone|phone case|screen protector|ssd|hard drive|memory card|routers?|wi-?fi|webcams?|cameras?|smart plug|echo dot|kindle|fire tv|printers?|power bank|hubs?'],
+    ['Office & school', 'pens?|pencils?|notebooks?|envelopes?|printer paper|ink cartridges?|toner|staplers?|folders?|binders?|sticky notes|labels?|markers|desk|calendar|planner'],
+    ['Automotive', 'car|automotive|tires?|motor oil|wiper blades?|windshield|dash cam|license plate|floor mats|ev charger|jump starter'],
+    ['Garden & outdoor', 'garden|plants?|seeds?|fertilizer|hose|lawn|patio|bird feeder|bird seed|weed|potting|planter|pool|grill|outdoor|insect|mosquito'],
+    ['Tools & home improvement', 'drills?|screws?|screwdriver|wrench|pliers|hammer|saw|sandpaper|paint|caulk|sealants?|sealer|grout|adhesive|epoxy|duct tape|faucet|plumbing|electrical|hinges?|brackets?|anchors|tools?|hardware|ladder|thermostat|smoke detector|drywall|tiles?'],
+    ['Sports & fitness', 'yoga|dumbbells?|kettlebells?|resistance bands?|fitness|workout|exercise|gym|bikes?|bicycle|cycling|running|camping|hiking|tent|boxing|foam roller|golf|tennis|pickleball|fishing|swim'],
+    ['Toys & games', 'toys?|lego|puzzles?|board games?|card games?|dolls?|video games?|nintendo|playstation|xbox|playing cards'],
+    ['Books & media', 'paperback|hardcover|books?|novel|cookbook|blu-ray|dvd|vinyl record'],
+    ['Home', 'pillows?|pillowcases?|sheets?|blankets?|comforter|duvet|mattress|towels?|curtains?|rugs?|lamps?|candles?|shelf|shelves|organizers?|storage|baskets?|hangers?|shower|bathroom|bath|furniture|chairs?|tables?|frames?|vases?|clocks?|mirrors?|humidifier|air.purifier|purifier|vacuum|fans?|heater|filters?|decor'],
+  ].map(([name, words]) => [name, new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu')]);
+
+  function categorize(name) {
+    const rule = CATEGORY_RULES.find(([, re]) => re.test(name || ''));
+    return rule ? rule[0] : 'Other';
+  }
+
+  // One category per order, or each different one when the items vary.
+  const orderCategory = o => [...new Set(orderNames(o).map(categorize))].join('; ') || 'Other';
+
+  // --- Cart ---
+
+  // Finds "Subtotal (3 items): $45.99" in a block of page text. Needs the cents,
+  // because Amazon also draws prices as "$45" and "99" with nothing between them.
+  function cartTotalFromText(text) {
+    const m = (text || '').match(/subtotal[^$£₹]{0,60}[$£₹]\s*(\d[\d,]*\.\d{2})/i);
+    return m ? parseFloat(m[1].replace(/,/g, '')) : null;
   }
 
   function lastPurchase(orders, asin) {
@@ -222,14 +303,32 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   function holdsSummary(holds) {
     const by = s => (holds || []).filter(h => h.status === s);
-    const skipped = by('skipped');
+    // Skipping the same product again does not save the money twice.
+    const skipped = new Map();
+    for (const h of by('skipped')) skipped.set(`${h.origin}|${h.asin}`, h);
+    const totals = {}; // by currency symbol, because holds can come from different sites
+    for (const h of skipped.values()) totals[h.symbol] = (totals[h.symbol] || 0) + (h.price || 0);
     return {
       due: by('due').sort((a, b) => a.dueAt - b.dueAt),
       waiting: by('waiting').sort((a, b) => a.dueAt - b.dueAt),
-      skippedCount: skipped.length,
-      // Grouped by currency symbol, because holds can come from different Amazon sites.
-      skippedTotals: skipped.reduce((t, h) => { t[h.symbol] = (t[h.symbol] || 0) + (h.price || 0); return t; }, {}),
+      skippedCount: skipped.size,
+      skippedTotals: totals,
     };
+  }
+
+  // The user went ahead and bought these: stop reminding, and no longer count them as skipped.
+  function markBought(holds, origin, asins) {
+    return (holds || []).map(h => (h.origin === origin && asins.includes(h.asin) && h.status !== 'bought' ? { ...h, status: 'bought' } : h));
+  }
+
+  // Finds held items that turned up in later orders, such as ones bought on a phone.
+  // Orders from the day of the hold are ignored: they may have come before it.
+  function heldAsinsOrdered(holds, orders, origin) {
+    const site = Object.values(ordersForSite(orders, origin)).filter(o => o.date && !o.cancelled);
+    return (holds || [])
+      .filter(h => h.origin === origin && (h.status === 'waiting' || h.status === 'due'))
+      .filter(h => site.some(o => o.asins?.includes(h.asin) && o.date > ymd(new Date(h.addedAt))))
+      .map(h => h.asin);
   }
 
   // Opens a pre-filled Google Calendar event at 9:00 on the due date.
@@ -247,39 +346,59 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   // --- Export ---
 
-  const EXPORT_HEADER = ['Date', 'Order ID', 'Items', 'Recipient', 'Payment method', 'Order total', 'Refunded', 'Net', 'Status'];
-
   function orderStatus(o) {
     if (o.cancelled) return 'Cancelled';
     if (isReturnPending(o)) return 'Return in progress';
+    if (o.refundUnknown && !(o.refundedAmount > 0)) return 'Partly refunded, amount not shown by Amazon';
     if (o.refundedAmount > 0) return o.refundedAmount >= o.amount ? 'Refunded' : 'Partly refunded';
     return '';
   }
 
-  function exportRows(orders, fromYm, toYm) {
-    return Object.values(orders || {})
+  // optional columns are left out when no order in the range has a value for them.
+  const EXPORT_COLUMNS = [
+    { title: 'Date', get: o => o.date },
+    { title: 'Order ID', get: o => o.id || '' },
+    { title: 'Items', get: o => orderNames(o).join('; ') },
+    { title: 'Number of items', get: o => orderNames(o).length },
+    { title: 'Category (estimated)', get: o => orderCategory(o) },
+    { title: 'Subscribe & Save', optional: true, get: (o, ctx) => (isSubscribed(o, ctx.subs) ? 'Yes' : '') },
+    { title: 'Recipient', optional: true, get: o => o.shipTo || '' },
+    { title: 'Payment method', optional: true, get: o => o.paymentMethod || '' },
+    { title: 'Order total', get: o => (o.amount || 0).toFixed(2) },
+    { title: 'Refunded', get: o => (o.refundedAmount || 0).toFixed(2) },
+    { title: 'Net', get: o => netAmount(o).toFixed(2) },
+    { title: 'Status', get: o => orderStatus(o) },
+    { title: 'Order link', get: (o, ctx) => (o.id ? orderUrl(ctx.origin, o.id) : '') },
+  ];
+
+  const orderNames = o => (o.productNames?.length ? o.productNames : [o.productName].filter(Boolean));
+  const orderUrl = (origin, id) => `${origin}/gp/your-account/order-details?orderID=${encodeURIComponent(id)}`;
+
+  // Returns { header, rows, net } for the orders from one month to another, oldest first.
+  function exportTable(orders, fromYm, toYm, ctx) {
+    const list = Object.values(orders || {})
       .filter(o => { const m = o.date?.slice(0, 7); return m && m >= fromYm && m <= toYm; })
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map(o => [
-        o.date, o.id || '',
-        (o.productNames?.length ? o.productNames : [o.productName || '']).join('; '),
-        o.shipTo || '', o.paymentMethod || '',
-        (o.amount || 0).toFixed(2), (o.refundedAmount || 0).toFixed(2), netAmount(o).toFixed(2),
-        orderStatus(o),
-      ]);
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const full = list.map(o => EXPORT_COLUMNS.map(c => c.get(o, ctx)));
+    const keep = EXPORT_COLUMNS.map((c, i) => !c.optional || full.some(r => r[i]));
+    return {
+      header: EXPORT_COLUMNS.filter((c, i) => keep[i]).map(c => c.title),
+      rows: full.map(r => r.filter((v, i) => keep[i])),
+      net: list.reduce((t, o) => t + netAmount(o), 0),
+    };
   }
 
   // Text that starts like a formula gets a leading quote so a spreadsheet shows it as text.
   const safeCell = v => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 
-  function toCsv(rows) {
-    return [EXPORT_HEADER, ...rows]
+  function toCsv({ header, rows }) {
+    return [header, ...rows]
       .map(r => r.map(v => { const s = safeCell(String(v)); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(','))
       .join('\r\n');
   }
 
-  function toTsv(rows) {
-    return [EXPORT_HEADER, ...rows]
+  function toTsv({ header, rows }) {
+    return [header, ...rows]
       .map(r => r.map(v => safeCell(String(v).replace(/[\t\r\n]+/g, ' '))).join('\t'))
       .join('\n');
   }
@@ -287,10 +406,10 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   return {
     DAY, ORIGINS, DEFAULT_SETTINGS,
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, netAmount, budgetSummary,
-    monthIsFresh, refreshStartMonth, isReturnPending, returnsSummary,
-    asinFromUrl, repeatItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
-    shouldPause, makeHold, activeHold, holdsSummary, calendarUrl,
-    exportRows, toCsv, toTsv,
+    monthKey, monthIsFresh, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
+    asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
+    shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
+    categorize, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();
 

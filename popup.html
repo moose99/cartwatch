@@ -113,7 +113,7 @@
           <button id="export-copy" class="row-btn">Copy for spreadsheet</button>
         </div>
         <p id="export-status" class="row-meta" role="status"></p>
-        <p class="row-meta">Order totals include tax and shipping. Amazon's order list doesn't show sales tax separately, so CartWatch can't split it out.</p>
+        <p class="row-meta">Order totals include tax and shipping. Amazon's order list doesn't show sales tax separately, so CartWatch can't split it out. Categories are guessed from the item name, so check them before relying on them.</p>
       </div>
     </div>
   </div>
@@ -295,11 +295,23 @@
 
   <!-- Prices tab -->
   <div id="tab-prices" class="tab-content" style="display:none">
-    <p class="view-head">Items you buy again and again, biggest increases first</p>
+    <p class="view-head">Items you frequently purchase</p>
+    <div class="prices-tools">
+      <input type="search" id="prices-search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
+      <select id="prices-sort" aria-label="Sort by">
+        <option value="increase">Biggest increase</option>
+        <option value="name">Name, A to Z</option>
+      </select>
+      <label class="hide-zero-label">
+        <input type="checkbox" id="prices-subs">
+        <span>Subscribe &amp; Save only</span>
+      </label>
+      <span id="prices-count" class="order-count"></span>
+    </div>
     <div class="view-note">
       <span>Compares order totals, tax included.</span>
       <button id="prices-scan" class="row-btn">Scan last 12 months</button>
-      <a id="subs-link" class="row-btn" target="_blank" rel="noopener" href="#">Subscribe &amp; Save</a>
+      <a id="subs-link" class="row-btn" target="_blank" rel="noopener" href="#">Open Subscribe &amp; Save</a>
     </div>
     <ul id="prices-list" class="orders-list row-list"></ul>
   </div>

@@ -22,9 +22,10 @@ globalThis.CartWatchViews = (() => {
 
   const get = keys => chrome.storage.local.get(keys);
   const getData = async () => {
-    const d = await get({ orders: {}, holds: [], settings: {}, amazonOrigin: null, completedMonths: {} });
+    const d = await get({ orders: {}, holds: [], settings: {}, subs: {}, amazonOrigin: null, completedMonths: {} });
     d.origin = d.amazonOrigin || 'https://www.amazon.com';
     d.symbol = L.ORIGINS[d.origin].symbol;
+    d.orders = L.ordersForSite(d.orders, d.origin);
     d.settings = { ...L.DEFAULT_SETTINGS, ...d.settings };
     return d;
   };
@@ -107,34 +108,48 @@ globalThis.CartWatchViews = (() => {
     $('returns-pending-total').textContent = L.fmtMoney(symbol, s.pendingTotal);
     $('returns-refunded-total').textContent = L.fmtMoney(symbol, s.refundedTotal);
     $('returns-link').href = `${origin}/your-returns`;
-    const orderLink = o => (o.id ? link(`${origin}/gp/your-account/order-details?orderID=${encodeURIComponent(o.id)}`, 'View order') : null);
+    const orderLink = o => (o.id ? link(L.orderUrl(origin, o.id), 'View order') : null);
     const row = (o, status, amount) => el('li', { class: 'row' },
       el('div', { class: 'row-split' }, el('div', { class: 'row-title', title: orderName(o) }, orderName(o)), el('strong', {}, L.fmtMoney(symbol, amount))),
       el('div', { class: 'row-split' }, el('div', { class: 'row-meta' }, `Ordered ${shortDate(o.date)}. ${status}`), orderLink(o)));
     const fill = (id, rows, empty) => $(id).replaceChildren(...(rows.length ? rows : [el('li', { class: 'empty-state' }, empty)]));
     fill('returns-pending', s.pending.map(o => row(o, 'Return started, no refund yet.', o.amount)), 'No returns waiting for a refund.');
-    fill('returns-refunded', s.refunded.map(o => row(o, o.refundedAmount >= o.amount ? 'Fully refunded.' : 'Partly refunded.', o.refundedAmount)), 'No refunds found in the months scanned.');
+    fill('returns-refunded', s.refunded.map(o => row(o, !(o.refundedAmount > 0) ? 'Partly refunded. Amount not shown in the order list.' : o.refundedAmount >= o.amount ? 'Fully refunded.' : 'Partly refunded.', o.refundedAmount || 0)), 'No refunds found in the months scanned.');
   }
 
   // --- Prices ---
 
+  async function setSubscribed(key, value) {
+    const { subs } = await get({ subs: {} });
+    await chrome.storage.local.set({ subs: { ...subs, [key]: value } });
+  }
+
+  function priceRow(i, origin, symbol) {
+    const pct = Math.round(i.changePct);
+    const change = i.quantityChanged ? el('span', { class: 'row-meta' }, 'Quantity may differ')
+      : pct === 0 ? el('span', { class: 'row-meta' }, 'No change')
+      : el('strong', { class: pct > 0 ? 'bad' : 'good' }, `${pct > 0 ? 'Up' : 'Down'} ${Math.abs(pct)}%`);
+    return el('li', { class: 'row' },
+      el('div', { class: 'row-split' }, el('div', { class: 'row-title', title: i.name }, i.name), change),
+      el('div', { class: 'row-meta' }, `${L.fmtMoney(symbol, i.first.amount)} in ${monthYear(i.first.date)}, ${L.fmtMoney(symbol, i.last.amount)} in ${monthYear(i.last.date)}. Bought ${i.count} times.`,
+        i.subscribed ? el('span', { class: 'sub-tag' }, 'Subscribe & Save') : null),
+      el('div', { class: 'row-actions' },
+        i.asin ? link(`${origin}/dp/${i.asin}`, 'Open on Amazon') : null,
+        link(L.similarSearchUrl(origin, i.name), 'Find substitutes'),
+        btn(i.subscribed ? 'Not Subscribe & Save' : 'Mark as Subscribe & Save', () => setSubscribed(i.key, !i.subscribed))));
+  }
+
   async function renderPrices() {
-    const { orders, origin, symbol } = await getData();
-    const items = L.repeatItems(orders);
-    const rows = items.map(i => {
-      const pct = Math.round(i.changePct);
-      const change = i.quantityChanged ? el('span', { class: 'row-meta' }, 'Quantity may differ')
-        : pct === 0 ? el('span', { class: 'row-meta' }, 'No change')
-        : el('strong', { class: pct > 0 ? 'bad' : 'good' }, `${pct > 0 ? 'Up' : 'Down'} ${Math.abs(pct)}%`);
-      return el('li', { class: 'row' },
-        el('div', { class: 'row-split' }, el('div', { class: 'row-title', title: i.name }, i.name), change),
-        el('div', { class: 'row-meta' }, `${L.fmtMoney(symbol, i.first.amount)} in ${monthYear(i.first.date)}, ${L.fmtMoney(symbol, i.last.amount)} in ${monthYear(i.last.date)}. Bought ${i.count} times.`),
-        el('div', { class: 'row-actions' },
-          i.asin ? link(`${origin}/dp/${i.asin}`, 'Open on Amazon') : null,
-          link(L.similarSearchUrl(origin, i.name), 'Find substitutes')));
-    });
-    $('prices-list').replaceChildren(...(rows.length ? rows
-      : [el('li', { class: 'empty-state' }, 'No repeat purchases found yet. Scan the last 12 months to look for them.')]));
+    const { orders, subs, origin, symbol } = await getData();
+    const all = L.repeatItems(orders, subs);
+    // Read the controls after loading, so fast typing always shows the latest text.
+    const subsOnly = $('prices-subs').checked;
+    const items = L.filterItems(all, { query: $('prices-search').value, sort: $('prices-sort').value, subsOnly });
+    const empty = !all.length ? 'No repeat purchases found yet. Scan the last 12 months to look for them.'
+      : subsOnly && !all.some(i => i.subscribed) ? 'No Subscribe & Save items found yet. Scan the last 12 months, or untick the box and mark items yourself.'
+      : 'No items match.';
+    $('prices-list').replaceChildren(...(items.length ? items.map(i => priceRow(i, origin, symbol)) : [el('li', { class: 'empty-state' }, empty)]));
+    $('prices-count').textContent = items.length;
     $('subs-link').href = `${origin}/auto-deliveries`;
   }
 
@@ -152,20 +167,20 @@ globalThis.CartWatchViews = (() => {
   }
 
   async function renderExport() {
-    const { orders, completedMonths, symbol } = await getData();
+    const { orders, subs, origin, completedMonths, symbol } = await getData();
     const [from, to] = exportRange();
-    const rows = L.exportRows(orders, from, to);
-    const net = rows.reduce((s, r) => s + Number(r[7]), 0);
+    const table = L.exportTable(orders, from, to, { origin, subs });
+    const { rows, net } = table;
     $('export-summary').textContent = `${rows.length} ${rows.length === 1 ? 'order' : 'orders'}, ${L.fmtMoney(symbol, net)} after refunds`;
     $('export-csv').disabled = $('export-copy').disabled = rows.length === 0;
     $('export-status').textContent = '';
     const missing = [];
     if ($('export-range').value !== 'all') {
-      for (let m = from; m <= to; m = L.offsetMonth(m, 1)) if (!completedMonths[m]) missing.push(m);
+      for (let m = from; m <= to; m = L.offsetMonth(m, 1)) if (!L.monthIsCovered(m, completedMonths[L.monthKey(origin, m)])) missing.push(m);
     }
     $('export-missing').style.display = missing.length ? '' : 'none';
-    $('export-missing-text').textContent = `${missing.length} ${missing.length === 1 ? 'month in this range has' : 'months in this range have'} not been scanned, so this is incomplete.`;
-    return { rows, from, to };
+    $('export-missing-text').textContent = `${missing.length} ${missing.length === 1 ? 'month in this range has' : 'months in this range have'} not been fully scanned, so orders may be missing.`;
+    return table;
   }
 
   function initExport() {
@@ -177,17 +192,17 @@ globalThis.CartWatchViews = (() => {
       requestScan({ startMonth: from, targetMonth: to, force: true });
     });
     $('export-csv').addEventListener('click', async () => {
-      const { rows } = await renderExport();
+      const table = await renderExport();
       // The leading mark tells Excel the file is UTF-8, so names and £ or ₹ read correctly.
-      const url = URL.createObjectURL(new Blob(['\ufeff' + L.toCsv(rows)], { type: 'text/csv' }));
+      const url = URL.createObjectURL(new Blob(['\ufeff' + L.toCsv(table)], { type: 'text/csv' }));
       el('a', { href: url, download: `cartwatch-orders-${$('export-range').value === 'last' ? new Date().getFullYear() - 1 : L.ymd(new Date())}.csv` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       $('export-status').textContent = 'Saved to your downloads folder.';
     });
     $('export-copy').addEventListener('click', async () => {
-      const { rows } = await renderExport();
+      const table = await renderExport();
       try {
-        await navigator.clipboard.writeText(L.toTsv(rows));
+        await navigator.clipboard.writeText(L.toTsv(table));
         $('export-status').textContent = 'Copied. Paste it into any spreadsheet.';
       } catch (e) {
         $('export-status').textContent = "Couldn't copy. Use Download CSV instead.";
@@ -236,6 +251,9 @@ globalThis.CartWatchViews = (() => {
       await chrome.permissions.request({ permissions: ['notifications'] });
       renderHolds();
     });
+    $('prices-search').addEventListener('input', renderPrices);
+    $('prices-sort').addEventListener('change', renderPrices);
+    $('prices-subs').addEventListener('change', renderPrices);
     $('prices-scan').addEventListener('click', () => {
       requestScan({ startMonth: L.offsetMonth(thisMonth(), -12), targetMonth: thisMonth(), force: true });
     });

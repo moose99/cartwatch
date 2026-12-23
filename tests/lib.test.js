@@ -34,12 +34,26 @@ test('budget summary counts this month net of refunds, and today as a day left',
   assert.deepEqual([s.spent, s.remaining, s.pct, s.daysLeft], [60, 140, 30, 10]);
 });
 
-test('a recent month is read again, an old one is not', () => {
-  const now = new Date(2026, 11, 22).getTime();
-  assert.equal(L.monthIsFresh('2026-12', now - 60e3, now), true);
-  assert.equal(L.monthIsFresh('2026-12', now - 13 * 3600e3, now), false);
-  assert.equal(L.monthIsFresh('2026-03', new Date(2026, 9, 1).getTime(), now), true);
-  assert.equal(L.monthIsFresh('2026-03', undefined, now), false);
+test('a month is skipped only when nothing in it can have changed', () => {
+  const now = new Date(2026, 11, 22, 12).getTime(), hour = 3600e3;
+  assert.equal(L.monthIsFresh('2026-12', { at: now - hour, total: 50 }, 50, now), true);
+  assert.equal(L.monthIsFresh('2026-12', { at: now - hour, total: 50 }, 51, now), false, 'new order');
+  assert.equal(L.monthIsFresh('2026-12', { at: now - 13 * hour, total: 50 }, 50, now), false, 'refund possible');
+  assert.equal(L.monthIsFresh('2026-03', { at: new Date(2026, 9, 1).getTime(), total: 30 }, 50, now), true, 'old month');
+  assert.equal(L.monthIsFresh('2026-03', undefined, 50, now), false);
+});
+
+test('an export month counts as complete only if read after it ended', () => {
+  const now = new Date(2027, 0, 10).getTime();
+  assert.equal(L.monthIsCovered('2026-12', { at: new Date(2026, 11, 5).getTime() }, now), false);
+  assert.equal(L.monthIsCovered('2026-12', { at: new Date(2027, 0, 2).getTime() }, now), true);
+  assert.equal(L.monthIsCovered('2027-01', { at: now - 3600e3 }, now), true);
+  assert.equal(L.monthIsCovered('2027-01', { at: now - 48 * 3600e3 }, now), false);
+});
+
+test('orders are kept apart by Amazon site', () => {
+  const orders = { a: { origin: 'https://www.amazon.com' }, b: { origin: 'https://www.amazon.co.uk' }, c: {} };
+  assert.deepEqual(Object.keys(L.ordersForSite(orders, 'https://www.amazon.co.uk')), ['b', 'c']);
 });
 
 test('refresh reaches back to the oldest open return, up to four months', () => {
@@ -102,15 +116,69 @@ test('holds, totals and the calendar link', () => {
   assert.equal(u.searchParams.get('dates'), '20270105T090000/20270105T091500');
   assert.match(u.searchParams.get('text'), /Lamp & shade/);
   assert.equal(L.activeHold([h], 'B0ABCDEF12'), h);
-  assert.deepEqual(L.holdsSummary([{ ...h, status: 'skipped' }]).skippedTotals, { $: 45.99 });
+  const skip = { ...h, status: 'skipped' };
+  assert.deepEqual(L.holdsSummary([skip, skip, skip]).skippedTotals, { $: 45.99 });
+  assert.equal(L.holdsSummary([skip, skip]).skippedCount, 1);
+  const bought = date => L.heldAsinsOrdered([h], [{ date, asins: ['B0ABCDEF12'] }], 'https://www.amazon.com');
+  assert.deepEqual(bought('2026-12-24'), ['B0ABCDEF12']);
+  assert.deepEqual(bought('2026-12-22'), []);
+  assert.equal(L.markBought([h], 'https://www.amazon.com', ['B0ABCDEF12'])[0].status, 'bought');
 });
 
 test('export escapes commas, quotes and formulas, and keeps to the range', () => {
-  const rows = L.exportRows([
-    order('2026-01-02', 10, { id: '111-1', productNames: ['=HYPERLINK("x")', 'Tea, green'] }),
+  const ctx = { origin: 'https://www.amazon.com', subs: {} };
+  const t = L.exportTable([
+    order('2026-01-02', 10, { id: '111-1', productNames: ['=HYPERLINK("x")', 'Tea, green'], shipTo: 'Pat' }),
     order('2025-12-31', 99),
-  ], '2026-01', '2026-12');
-  assert.equal(rows.length, 1);
-  assert.match(L.toCsv(rows), /"'=HYPERLINK\(""x""\); Tea, green"/);
-  assert.equal(L.toTsv(rows).split('\n')[1].split('\t').length, 9);
+  ], '2026-01', '2026-12', ctx);
+  assert.equal(t.rows.length, 1);
+  assert.equal(t.net, 10);
+  assert.match(L.toCsv(t), /"'=HYPERLINK\(""x""\); Tea, green"/);
+  assert.equal(L.toTsv(t).split('\n')[1].split('\t').length, t.header.length);
+  assert.ok(t.header.includes('Recipient'));
+  assert.ok(!t.header.includes('Payment method'), 'empty optional columns are left out');
+});
+
+test('categories are guessed from names', () => {
+  const cases = {
+    'e.l.f. O Face Satin Lipstick, Richly Pigmented': 'Beauty & personal care',
+    "Orville Redenbacher's Popcorn Oil, Butter Flavor": 'Groceries',
+    'Shower Caddy Hanging Adjustable Shelf': 'Home',
+    'Joint Support Gummies - Glucosamine': 'Health',
+    'Miracle Sealants 511 Impregnator Advanced': 'Tools & home improvement',
+    'Hemp Calming Chews for Dogs - Advanced': 'Pets',
+    'La Croix, Water Sparkling Pure, 12 Fl Oz': 'Groceries',
+    'X WING Wide Bike Seat Cover Padded': 'Sports & fitness',
+    'EltaMD UV Clear Tinted Face Sunscreen': 'Beauty & personal care',
+    'Sudafed PE Sinus Congestion Day + Night': 'Health',
+    'GoveeLife Air-Purifier Replacement Filter': 'Home',
+    'velona Sweet Almond Oil - 64 Fl Oz': 'Beauty & personal care',
+    'CRZ YOGA Cotton Fleece Lined Sweatpants': 'Clothing & shoes',
+    'Cascade Platinum Plus Dishwasher Pods': 'Household supplies',
+    'Greenies Feline Veterinarian-Recommended Treats': 'Pets',
+    'Dove Beauty Bar Soap Shea Butter': 'Beauty & personal care',
+    'Benchmark Bouquets - Joyful Wishes': 'Flowers & gifts',
+    'Scarlet Carpet Zqx': 'Other',
+  };
+  for (const [name, want] of Object.entries(cases)) assert.equal(L.categorize(name), want, name);
+});
+
+test('cart total comes from the subtotal text, only when it has cents', () => {
+  assert.equal(L.cartTotalFromText('Subtotal (3 items): $1,045.99$1,04599 Proceed to checkout'), 1045.99);
+  assert.equal(L.cartTotalFromText('Cart Subtotal: $9999'), null);
+  assert.equal(L.cartTotalFromText('Now Whey $99.99'), null);
+});
+
+test('frequent items can be searched, sorted and limited to Subscribe & Save', () => {
+  const buy = (date, amount, name, asin, extra) => order(date, amount, { productNames: [name], asins: [asin], ...extra });
+  const orders = [
+    buy('2026-01-05', 20, 'Zesty Dog Food', 'B000000001'), buy('2026-06-05', 30, 'Zesty Dog Food', 'B000000001', { subscribeSave: true }),
+    buy('2026-01-05', 10, 'apple Tea bags', 'B000000002'), buy('2026-06-05', 11, 'apple Tea bags', 'B000000002'),
+  ];
+  const names = (opts, subs) => L.filterItems(L.repeatItems(orders, subs), opts).map(i => i.asin.slice(-1)).join('');
+  assert.equal(names({}), '12');
+  assert.equal(names({ sort: 'name' }), '21');
+  assert.equal(names({ query: 'food zes' }), '1');
+  assert.equal(names({ subsOnly: true }), '1');
+  assert.equal(names({ subsOnly: true }, { B000000001: false, B000000002: true }), '2');
 });

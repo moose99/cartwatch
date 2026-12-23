@@ -15,6 +15,7 @@ const PAGE_SIZE = 10;
 const PAGE_TIMEOUT_MS = 12000; // max wait for a page to scrape before aborting
 let scanState = null;
 let pageTimer = null;
+let pendingScan = null; // a scan the user asked for while another was running
 
 // On every service worker (re)start, close any scan tab left open by a previous
 // instance that was killed mid-scan. The tab id is persisted to storage so it
@@ -59,18 +60,26 @@ function markDevCopy() {
 
 // --- CartWatch window management ---
 
+// Chrome stops this worker when it is idle, so the open window's id is kept in
+// session storage. Otherwise the next click would open a second window.
 let watchWindowId = null;
+const watchWindowReady = chrome.storage.session.get({ watchWindowId: null }).then(d => { watchWindowId ??= d.watchWindowId; });
+function setWatchWindow(id) {
+  watchWindowId = id;
+  chrome.storage.session.set({ watchWindowId: id });
+}
 
 chrome.action.onClicked.addListener(() => openWatchWindow());
 
 async function openWatchWindow(tab) {
+  await watchWindowReady;
   if (watchWindowId !== null) {
     try {
       await chrome.windows.update(watchWindowId, { focused: true, state: 'normal' });
       if (tab) chrome.runtime.sendMessage({ type: 'showTab', tab }, () => { void chrome.runtime.lastError; });
       return;
     } catch (e) {
-      watchWindowId = null;
+      setWatchWindow(null);
     }
   }
   const { winBounds } = await chrome.storage.local.get({ winBounds: { width: 420, height: 620 } });
@@ -95,15 +104,17 @@ async function openWatchWindow(tab) {
     await chrome.storage.local.remove('winBounds');
     win = await chrome.windows.create({ url: createOpts.url, type: 'popup', width: 420, height: 620, focused: true });
   }
-  watchWindowId = win.id;
+  setWatchWindow(win.id);
 }
 
-chrome.windows.onRemoved.addListener(id => {
-  if (id === watchWindowId) watchWindowId = null;
+chrome.windows.onRemoved.addListener(async id => {
+  await watchWindowReady;
+  if (id === watchWindowId) setWatchWindow(null);
   gameWindowIds.delete(id);
 });
 
-chrome.windows.onBoundsChanged.addListener(win => {
+chrome.windows.onBoundsChanged.addListener(async win => {
+  await watchWindowReady;
   if (win.id === watchWindowId) {
     // Windows reports a minimized window at -32000, -32000. Do not save that.
     if (win.state !== 'normal') return;
@@ -148,10 +159,10 @@ function isStale(s) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startScan') {
-    beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth, { force: !!msg.force });
+    beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth, { force: !!msg.force }).catch(console.error);
   }
   if (msg.type === 'pageScraped' && scanState && sender.tab?.id === scanState.tabId) {
-    handlePageScraped(msg.orders, msg.totalCount).catch(console.error);
+    handlePageScraped(msg.orders, msg.totalCount, msg.cardCount).catch(console.error);
   }
   if (msg.type === 'isScanActive') {
     sendResponse({ active: scanState !== null });
@@ -178,6 +189,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     () => { void chrome.runtime.lastError; }
   );
   scanState = null;
+  pendingScan = null; // closing the tab means stop, so do not start the next one
 });
 
 function armPageTimer() {
@@ -200,15 +212,23 @@ function armPageTimer() {
       } catch (e) { /* tab already gone */ }
     }
 
-    // A refresh the user did not ask for should not raise an alert.
-    const quiet = scanState?.quiet;
-    await chrome.storage.local.set({
-      scanStatus: { scanning: false, info, needsLogin, needsAttention: !quiet, errorAt: Date.now() },
-      scanTabId: null,
-    }, () => { void chrome.runtime.lastError; });
-    scanState = null;
-    if (tabId) { try { await chrome.tabs.remove(tabId); } catch (e) {} }
+    await failScan(info, needsLogin);
   }, PAGE_TIMEOUT_MS);
+}
+
+// Ends a scan that could not finish. Nothing is marked as read.
+async function failScan(info, needsLogin = false) {
+  clearPageTimer();
+  if (!scanState) return;
+  const { tabId, quiet } = scanState;
+  scanState = null;
+  pendingScan = null; // it would most likely fail the same way
+  // A refresh the user did not ask for should not raise an alert.
+  await chrome.storage.local.set({
+    scanStatus: { scanning: false, info, needsLogin, needsAttention: !quiet, errorAt: Date.now() },
+    scanTabId: null,
+  });
+  if (tabId) { try { await chrome.tabs.remove(tabId); } catch (e) {} }
 }
 
 function clearPageTimer() {
@@ -251,12 +271,11 @@ function splitIntoYearSegments(startMonth, endMonth) {
 // quiet: started by a page visit, not by the user.
 async function beginScan(baseUrl, targetMonth, startMonth, { force = false, quiet = false } = {}) {
   if (!startMonth) startMonth = targetMonth;
-  const data = await chrome.storage.local.get({ scanStatus: null });
-  if (data.scanStatus && data.scanStatus.scanning && !isStale(data.scanStatus)) {
+  if (scanState && !isStale(scanState)) {
+    // Busy. Remember what the user asked for and run it next; a background refresh can wait.
+    if (!quiet) pendingScan = [baseUrl, targetMonth, startMonth, { force }];
     return;
   }
-  // The stored flag can be reset by the CartWatch window, so check the live scan too.
-  if (scanState && !isStale(scanState)) return;
 
   scanState = {
     force,
@@ -280,12 +299,12 @@ async function beginScan(baseUrl, targetMonth, startMonth, { force = false, quie
 // later segments reuse the same tab since it's just a URL change to a different year).
 async function startSegment() {
   const seg = scanState.segments.shift();
-  const data = await chrome.storage.local.get({ orders: {}, yearTotals: {}, completedMonths: {} });
+  const data = await chrome.storage.local.get({ orders: {}, completedMonths: {} });
 
   // Load this segment's orders into memory. collectStep does a read-modify-write
   // when saving, so orders outside this range are preserved.
   const stored = {};
-  for (const [k, v] of Object.entries(data.orders)) {
+  for (const [k, v] of Object.entries(L.ordersForSite(data.orders, scanState.baseUrl))) {
     const mo = v.date?.slice(0, 7);
     if (mo && mo >= seg.startMonth && mo <= seg.targetMonth) stored[k] = v;
   }
@@ -298,7 +317,6 @@ async function startSegment() {
     scanned: 0,
     monthFound: 0,
     total: null,
-    knownYearTotal: data.yearTotals[seg.year] ?? null, // used to detect if new orders exist
     completedMonths: data.completedMonths, // full map so quick-exit can check every month in range
     currentScanMonth: seg.targetMonth,
 
@@ -308,6 +326,7 @@ async function startSegment() {
     hi: null,                  // shrinks during binary search
     lastPageIndex: null,       // fixed end-of-year boundary used by collect phase
     currentStartIndex: 0,
+    retried: false,            // one reload is allowed when a page comes back empty
     probes: 0,                 // count of discover-phase page loads
   });
 
@@ -351,21 +370,21 @@ async function navigateToStartIndex(startIndex) {
   armPageTimer();
 }
 
-async function handlePageScraped(orders, totalCount) {
+async function handlePageScraped(orders, totalCount, cardCount) {
   clearPageTimer();
+  scanState.startedAt = Date.now(); // still making progress, so not stale
   // Capture year total from the first page
-  if (totalCount && scanState.total === null) {
+  if (totalCount !== null && scanState.total === null) {
     scanState.total = totalCount;
     const lastPage = Math.max(0, Math.floor((totalCount - 1) / PAGE_SIZE) * PAGE_SIZE);
     scanState.lastPageIndex = lastPage;
     scanState.hi = lastPage;
 
-    // Quick-exit this segment: year order count unchanged AND every month in this
-    // segment's range was read recently enough that no refund could be missed. Other queued segments (a different
-    // calendar year) may still need scanning, so this only ends the current segment.
-    if (!scanState.force && scanState.knownYearTotal !== null && totalCount === scanState.knownYearTotal
-        && monthsBetween(scanState.startMonth, scanState.targetMonth)
-              .every(m => L.monthIsFresh(m, scanState.completedMonths[m]))) {
+    // Quick-exit this segment when every month in its range is still fresh. Other
+    // queued segments (a different calendar year) may still need scanning, so this
+    // only ends the current segment.
+    if (!scanState.force && monthsBetween(scanState.startMonth, scanState.targetMonth)
+          .every(m => L.monthIsFresh(m, scanState.completedMonths[L.monthKey(scanState.baseUrl, m)], totalCount))) {
       return finalizeSegment({ upToDate: true });
     }
   }
@@ -373,6 +392,23 @@ async function handlePageScraped(orders, totalCount) {
   scanState.scanned += orders.length;
 
   if (orders.length === 0) {
+    if (cardCount > 0) {
+      // Orders are there but none could be read. Step over this page; the binary
+      // search cannot use it, so walk forward from the last known position instead.
+      if (scanState.phase === 'collect') return collectStep(orders);
+      scanState.phase = 'collect';
+      return scanState.lo === scanState.currentStartIndex ? collectStep(orders) : navigateToStartIndex(scanState.lo);
+    }
+    // Amazon says there are orders, but the page came up empty. That is a page that
+    // did not load, not an empty month, unless it is the very last page of the year.
+    const lastPage = scanState.currentStartIndex > 0 && scanState.currentStartIndex >= scanState.lastPageIndex;
+    if (scanState.total && !scanState.retried) {
+      scanState.retried = true;
+      return navigateToStartIndex(scanState.currentStartIndex);
+    }
+    if (scanState.total && !(lastPage && scanState.scanned > 0)) {
+      return failScan("Amazon didn't show your orders this time. Try again in a moment.");
+    }
     return finalizeSegment();
   }
 
@@ -445,9 +481,11 @@ async function collectStep(orders) {
     const existing = stored[key] || {};
     stored[key] = {
       ...existing, ...o,
+      origin: scanState.baseUrl,
       productName: o.productName || existing.productName || null,
       productNames: o.productNames || existing.productNames || null,
       asins: o.asins?.length ? o.asins : (existing.asins || []),
+      subscribeSave: !!(o.subscribeSave || existing.subscribeSave),
       shipTo: o.shipTo || existing.shipTo || null,
       paymentMethod: o.paymentMethod || existing.paymentMethod || null,
       // refund amount: prefer the latest scan (refunds can be issued after the order)
@@ -494,7 +532,7 @@ async function collectStep(orders) {
   return navigateToStartIndex(nextIndex);
 }
 
-// Completes the current year-segment: persists its completedMonths/yearTotals (skipped on a
+// Completes the current year-segment: persists its completedMonths (skipped on a
 // quick-exit, since nothing changed) and folds its counts into the running totals. If more
 // segments remain (the requested range spanned multiple calendar years), advances to the next
 // one; otherwise ends the whole scan.
@@ -504,17 +542,16 @@ async function finalizeSegment(opts = {}) {
   scanState.cumMonthFound += scanState.monthFound || 0;
   if (!opts.upToDate) scanState.didWork = true;
 
-  // Persist the year total and mark this segment's months as fully scanned. Only happens
+  // Mark this segment's months as fully scanned, with the year's order count. Only happens
   // on a clean finalize (not on timeout/tab-close, and not on a quick-exit where nothing
   // changed), so an interrupted scan won't falsely mark months complete.
-  if (!opts.upToDate && scanState.total) {
-    const { yearTotals = {}, completedMonths = {} } = await chrome.storage.local.get({ yearTotals: {}, completedMonths: {} });
+  if (!opts.upToDate && scanState.total !== null) {
+    const { completedMonths } = await chrome.storage.local.get({ completedMonths: {} });
     const monthUpdates = {};
-    monthsBetween(scanState.startMonth, scanState.targetMonth).forEach(m => { monthUpdates[m] = Date.now(); });
-    await chrome.storage.local.set({
-      yearTotals: { ...yearTotals, [scanState.year]: scanState.total },
-      completedMonths: { ...completedMonths, ...monthUpdates },
+    monthsBetween(scanState.startMonth, scanState.targetMonth).forEach(m => {
+      monthUpdates[L.monthKey(scanState.baseUrl, m)] = { at: Date.now(), total: scanState.total };
     });
+    await chrome.storage.local.set({ completedMonths: { ...completedMonths, ...monthUpdates } });
   }
 
   if (scanState.segments.length > 0) {
@@ -542,8 +579,23 @@ async function finishScan() {
     }
     storageUpdate.scanStatus = finalStatus;
   }
+  const { baseUrl } = scanState;
   await chrome.storage.local.set(storageUpdate);
   scanState = null;
+  await closeBoughtHolds(baseUrl);
+
+  if (pendingScan) {
+    const next = pendingScan;
+    pendingScan = null;
+    await beginScan(...next);
+  }
+}
+
+// Stops reminders for held items that have since been ordered, on any device.
+async function closeBoughtHolds(origin) {
+  const { holds, orders } = await chrome.storage.local.get({ holds: [], orders: {} });
+  const asins = L.heldAsinsOrdered(holds, orders, origin);
+  if (asins.length) await chrome.storage.local.set({ holds: L.markBought(holds, origin, asins) });
 }
 
 // --- Background refresh ---
@@ -557,7 +609,7 @@ async function autoRefresh(origin) {
   const age = 12 * 60 * 60 * 1000;
   if (Date.now() - Math.max(d.lastScan, d.lastAutoRefresh) < age) return;
   await chrome.storage.local.set({ lastAutoRefresh: Date.now() });
-  await beginScan(origin, L.ymd(new Date()).slice(0, 7), L.refreshStartMonth(d.orders), { quiet: true });
+  await beginScan(origin, L.ymd(new Date()).slice(0, 7), L.refreshStartMonth(L.ordersForSite(d.orders, origin)), { quiet: true });
 }
 
 // --- Holds: reminders and price checks ---
@@ -629,10 +681,15 @@ async function checkHoldPrice(id) {
 
 // 1.4 fixed how dates, refunds and some totals are read. Forget which months were
 // finished so they are read again; saved orders stay and are corrected in place.
+// Orders saved before 1.4 also get the site they came from.
 chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
   const [major, minor] = (previousVersion || '').split('.').map(Number);
   if (reason === 'update' && major === 1 && minor < 4) {
     chrome.storage.local.remove(['completedMonths', 'yearTotals']);
+    chrome.storage.local.get({ orders: {}, amazonOrigin: BASE_URL }, ({ orders, amazonOrigin }) => {
+      for (const o of Object.values(orders)) o.origin ||= amazonOrigin || BASE_URL;
+      chrome.storage.local.set({ orders });
+    });
   }
   checkHolds().catch(console.error);
 });

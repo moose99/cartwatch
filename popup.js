@@ -11,7 +11,10 @@
   const SUPPORTED_ORIGINS = Object.keys(ORIGIN_META);
 
   let viewMonth = currentYearMonth();
-  let allOrders = {};
+  const L = globalThis.CartWatchLib;
+  let site = SUPPORTED_ORIGINS[0]; // the Amazon site in use
+  let storedOrders = {};           // every saved order, from any Amazon site
+  let allOrders = {};              // only the ones from the site in use
   let budget = 0;
   let currencySymbol = '$';
   let excludedAddresses = new Set(); // ship-to names the user has unchecked
@@ -140,7 +143,9 @@
   });
 
   chrome.storage.local.get({ orders: {}, budget: 0, lastScan: 0, scanStatus: null, amazonOrigin: null }, data => {
-    allOrders = data.orders || {};
+    storedOrders = data.orders || {};
+    if (data.amazonOrigin && ORIGIN_META[data.amazonOrigin]) site = data.amazonOrigin;
+    allOrders = L.ordersForSite(storedOrders, site);
     budget = data.budget;
     if (data.amazonOrigin && ORIGIN_META[data.amazonOrigin]) setCurrency(data.amazonOrigin);
     document.getElementById('budget-input').value = budget || '';
@@ -175,12 +180,13 @@
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.orders) { allOrders = changes.orders.newValue || {}; }
+    if (changes.orders) storedOrders = changes.orders.newValue || {};
     if (changes.budget) { budget = changes.budget.newValue; document.getElementById('budget-input').value = budget || ''; }
     if (changes.amazonOrigin) {
       const o = changes.amazonOrigin.newValue;
-      if (o && ORIGIN_META[o]) setCurrency(o);
+      if (o && ORIGIN_META[o]) { site = o; setCurrency(o); }
     }
+    if (changes.orders || changes.amazonOrigin) allOrders = L.ordersForSite(storedOrders, site);
     if (changes.scanStatus || changes.lastScan) {
       chrome.storage.local.get({ scanStatus: null, lastScan: 0 }, d => renderScanProgress(d.scanStatus, d.lastScan));
     }
@@ -372,6 +378,10 @@
     else if (fullRefund)      {                          text = 'REFUNDED'; }
     else if (isPartialRefund) { cls = 'partial'; text = `−${fmt(refunded)}`; title = `Partial refund of ${fmt(refunded)}`; }
 
+    if (!text && o.refundUnknown) {
+      cls = 'partial'; text = 'PART REFUNDED';
+      title = "Some items were refunded, but Amazon's order list doesn't show how much. The full order still counts toward your budget.";
+    }
     if (!text) return null;
     const el = document.createElement('span');
     el.className = 'refund-badge' + (cls ? ' ' + cls : '');
@@ -553,16 +563,17 @@
   // force: read the months again even if the order count has not changed. Without
   // it, a refund on an existing order could be missed.
   async function startScan({ force = false, startMonth, targetMonth } = {}) {
-    // detect which Amazon domain the user has open; warn if unsupported; fall back to amazon.com
-    let baseUrl = 'https://www.amazon.com';
+    // Use the site scanned last time while it's open, else a supported site that is
+    // open, else last time's. Only warn about an unsupported site if none was ever used.
+    const { amazonOrigin: saved } = await chrome.storage.local.get({ amazonOrigin: null });
+    let baseUrl = SUPPORTED_ORIGINS.includes(saved) ? saved : SUPPORTED_ORIGINS[0];
     try {
       const tabs = await chrome.tabs.query({});
       const amazonTabs = tabs.filter(t => t.url && /https:\/\/www\.amazon\./i.test(t.url));
-      const supportedTab = amazonTabs.find(t => SUPPORTED_ORIGINS.some(o => t.url.startsWith(o + '/')));
-      if (supportedTab) {
-        const origin = SUPPORTED_ORIGINS.find(o => supportedTab.url.startsWith(o + '/'));
-        if (origin) baseUrl = origin;
-      } else if (amazonTabs.length > 0) {
+      const open = SUPPORTED_ORIGINS.filter(o => amazonTabs.some(t => t.url.startsWith(o + '/')));
+      if (open.length) {
+        if (!open.includes(baseUrl)) baseUrl = open[0];
+      } else if (amazonTabs.length > 0 && !saved) {
         // user has Amazon open but it's an unsupported region
         const domain = new URL(amazonTabs[0].url).hostname;
         renderScanProgress({
@@ -573,7 +584,7 @@
       }
     } catch (e) { /* tabs query failed, use default */ }
 
-    safeSet({ scanStatus: { scanning: false }, amazonOrigin: baseUrl }, () => {
+    safeSet({ amazonOrigin: baseUrl }, () => {
       if (startMonth) {
         chrome.runtime.sendMessage({ type: 'startScan', baseUrl, targetMonth, startMonth, force });
       } else if (CartWatchViews.tabs.includes(activeTab)) {
@@ -588,47 +599,35 @@
     });
   }
 
-  // In-popup alert dialog. Reuses the confirm overlay with Cancel hidden.
-  function showAlert(message) {
-    const overlay = document.getElementById('confirm-overlay');
-    const okBtn = document.getElementById('confirm-ok');
-    const cancelBtn = document.getElementById('confirm-cancel');
-    document.getElementById('confirm-message').textContent = message;
-    cancelBtn.style.display = 'none';
-    okBtn.classList.add('alert-mode');
-    overlay.style.display = 'flex';
-    function cleanup() {
-      overlay.style.display = 'none';
-      okBtn.removeEventListener('click', onOk);
-      overlay.removeEventListener('click', onOverlay);
-      cancelBtn.style.display = '';
-      okBtn.classList.remove('alert-mode');
-    }
-    function onOk() { cleanup(); }
-    function onOverlay(e) { if (e.target === overlay) cleanup(); }
-    okBtn.addEventListener('click', onOk);
-    overlay.addEventListener('click', onOverlay);
-  }
+  // Alerts and confirmations share one box on screen, so they are shown one at a
+  // time. Otherwise an alert could replace a question the user is about to answer.
+  const dialogQueue = [];
+  let dialogOpen = false;
 
-  // In-popup confirmation dialog (native confirm() gets clipped in narrow popups).
-  function showConfirm(message, onConfirm) {
+  function showAlert(message) { showDialog({ message }); }
+  // Native confirm() gets clipped in narrow popups.
+  function showConfirm(message, onConfirm) { showDialog({ message, onConfirm }); }
+
+  function showDialog(d) {
+    if (dialogOpen) { dialogQueue.push(d); return; }
+    dialogOpen = true;
     const overlay = document.getElementById('confirm-overlay');
     const okBtn = document.getElementById('confirm-ok');
     const cancelBtn = document.getElementById('confirm-cancel');
-    document.getElementById('confirm-message').textContent = message;
+    document.getElementById('confirm-message').textContent = d.message;
+    cancelBtn.style.display = d.onConfirm ? '' : 'none';
+    okBtn.classList.toggle('alert-mode', !d.onConfirm);
     overlay.style.display = 'flex';
-    function cleanup() {
+    const close = confirmed => {
       overlay.style.display = 'none';
-      okBtn.removeEventListener('click', onOk);
-      cancelBtn.removeEventListener('click', onCancel);
-      overlay.removeEventListener('click', onOverlay);
-    }
-    function onOk() { cleanup(); onConfirm(); }
-    function onCancel() { cleanup(); }
-    function onOverlay(e) { if (e.target === overlay) cleanup(); }
-    okBtn.addEventListener('click', onOk);
-    cancelBtn.addEventListener('click', onCancel);
-    overlay.addEventListener('click', onOverlay);
+      okBtn.onclick = cancelBtn.onclick = overlay.onclick = null;
+      dialogOpen = false;
+      if (confirmed) d.onConfirm?.();
+      if (dialogQueue.length) showDialog(dialogQueue.shift());
+    };
+    okBtn.onclick = () => close(true);
+    cancelBtn.onclick = () => close(false);
+    overlay.onclick = e => { if (e.target === overlay) close(false); };
   }
 
   function clearData() {
@@ -641,7 +640,7 @@
         console.error('[CartWatch] clear failed:', chrome.runtime.lastError.message);
         return;
       }
-      allOrders = {};
+      allOrders = storedOrders = {};
       budget = 0;
       excludedAddresses = new Set();
       excludedPayments = new Set();

@@ -13,7 +13,8 @@
       const orders = scrapeOrders();
       const nextUrl = getNextUrl();
       const totalCount = getTotalCount();
-      chrome.runtime.sendMessage({ type: 'pageScraped', orders, nextUrl, totalCount });
+      const cardCount = document.querySelectorAll('.order-card').length;
+      chrome.runtime.sendMessage({ type: 'pageScraped', orders, nextUrl, totalCount, cardCount });
     });
 
     chrome.storage.local.get({ scanStatus: null }, ({ scanStatus }) => {
@@ -61,6 +62,24 @@
     }
     const a = nextLi.querySelector('a');
     return a ? a.href : null;
+  }
+
+  const REFUND_DONE = /\b(?:Your refund has been issued|Return complete|Refund issued|Refund complete|Refund received)\b/i;
+
+  // Whether the refund messages on a card apply to all of its products. Each message
+  // belongs to the smallest block around it that also contains a product (a shipment).
+  function refundCoversAll(card, titleEls) {
+    const titles = titleEls.filter(t => t.textContent.trim());
+    if (new Set(titles.map(t => t.textContent.trim())).size <= 1) return true;
+    const covered = new Set();
+    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (!REFUND_DONE.test(walker.currentNode.textContent)) continue;
+      let block = walker.currentNode.parentElement;
+      while (block !== card && !titles.some(t => block.contains(t))) block = block.parentElement;
+      titles.filter(t => block.contains(t)).forEach(t => covered.add(t));
+    }
+    return titles.every(t => covered.has(t));
   }
 
   function parseOrderCard(card) {
@@ -133,9 +152,12 @@
     const innerText = card.innerText || '';
     let refundedAmount = L.sumRefunds(innerText);
     // Strategy B: full-refund indicator without an explicit $ amount
-    // (e.g. "Your refund has been issued" + "Return complete"). Fill in the order
-    // total as the refund amount once it's parsed, below.
-    const fullRefundIndicator = refundedAmount === 0 && /\b(?:Your refund has been issued|Return complete|Refund issued|Refund complete|Refund received)\b/i.test(innerText);
+    // (e.g. "Your refund has been issued" + "Return complete"). If it covers every
+    // item, fill in the order total as the refund once it's parsed, below. If it covers
+    // only some items, the amount is unknown: do not write off the whole order.
+    const refundText = refundedAmount === 0 && REFUND_DONE.test(innerText);
+    const fullRefundIndicator = refundText && refundCoversAll(card, titleEls);
+    const refundUnknown = refundText && !fullRefundIndicator;
 
     const cancelled = /\bCancelled\b/i.test(innerText) && /\bYou have not been charged\b/i.test(innerText);
     const returnStarted = !cancelled && (/\bReturn started\b/i.test(innerText) || /\bYour refund will be processed when we receive\b/i.test(innerText));
@@ -189,6 +211,10 @@
       }
     }
 
+    // Subscribe & Save deliveries. Plain "Subscribe & Save" is not enough, because
+    // Amazon also prints it on offers to subscribe.
+    const subscribeSave = /\bauto-?delivered\b|\bsubscribe\s*(?:&|and)\s*save\s+(?:order|delivery|subscription)\b/i.test(innerText);
+
     if (!dateText) {
       console.warn('[ABT-content] parseOrderCard: missing dateText. id:', id, 'card snippet:', card.outerHTML.slice(0, 600));
       return null;
@@ -205,7 +231,7 @@
       return null;
     }
     if (fullRefundIndicator || cancelled) refundedAmount = amount || 0;
-    return { id, date, amount: amount || 0, productName, productNames, asins, shipTo, paymentMethod, refundedAmount, refundComplete: fullRefundIndicator, cancelled, returnStarted };
+    return { id, date, amount: amount || 0, productName, productNames, asins, shipTo, paymentMethod, refundedAmount, refundComplete: fullRefundIndicator, refundUnknown, cancelled, returnStarted, subscribeSave };
   }
 
   function getTotalCount() {

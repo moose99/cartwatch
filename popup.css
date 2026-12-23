@@ -772,3 +772,9 @@ body {
 .export-summary { font-size: 14px; font-weight: 600; color: #232f3e; margin: 8px 0; }
 .export-missing { background: #fff6e8; border-radius: 5px; padding: 9px 11px; margin-bottom: 10px; }
 .help-body .row-meta { margin: 4px 0 8px; }
+
+.prices-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 8px; padding: 0 14px 10px; background: #fff; flex-shrink: 0; }
+.prices-tools input[type=search] { flex: 1 1 150px; min-width: 0; padding: 6px 8px; font: inherit; font-size: 13px; border: 1px solid #bcc4cc; border-radius: 4px; }
+.prices-tools select { padding: 6px; font: inherit; font-size: 13px; border: 1px solid #bcc4cc; border-radius: 4px; background: #fff; }
+.prices-tools .hide-zero-label { flex: 1; color: #555; }
+.sub-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 3px; background: #e3eef7; color: #1f4e79; font-size: 11px; white-space: nowrap; }

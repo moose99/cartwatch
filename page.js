@@ -31,10 +31,10 @@
   function load() {
     chrome.storage.local.get(KEYS, d => {
       if (chrome.runtime.lastError) return;
-      state = { ...d, settings: { ...L.DEFAULT_SETTINGS, ...d.settings } };
+      state = { ...d, orders: L.ordersForSite(d.orders, origin), settings: { ...L.DEFAULT_SETTINGS, ...d.settings } };
       // Totals belong to one Amazon site. Do not show dollars on a page priced in pounds.
       state.summary = d.budget > 0 && (!d.amazonOrigin || d.amazonOrigin === origin)
-        ? L.budgetSummary(d.orders, d.budget) : null;
+        ? L.budgetSummary(state.orders, d.budget) : null;
       renderStrip();
     });
   }
@@ -66,9 +66,31 @@
     return { asin, title, price, total: price === null ? null : price * qty };
   }
 
-  function readCartTotal() {
-    const el = document.querySelector('#sc-subtotal-amount-activecart, #sc-subtotal-amount-buybox');
-    return L.parseAmount(el?.textContent);
+  // Amazon has several cart layouts (full cart, "added to cart" page, side panel).
+  // Try the known total first, then the nearest "Subtotal" to the clicked button.
+  function readCartTotal(button, items) {
+    const known = document.querySelector('#sc-subtotal-amount-activecart, #sc-subtotal-amount-buybox, #sw-subtotal .a-offscreen');
+    const total = L.parseAmount(known?.textContent);
+    if (total !== null) return total;
+    for (let n = button?.parentElement; n; n = n.parentElement) {
+      const found = L.cartTotalFromText(n.textContent);
+      if (found !== null) return found;
+    }
+    return items.length && items.every(i => i.total !== null) ? items.reduce((s, i) => s + i.total, 0) : null;
+  }
+
+  // Items about to be bought, on the full cart page. Skips saved and unticked ones.
+  function readCartItems() {
+    const seen = new Set();
+    return [...document.querySelectorAll('[data-asin][data-itemtype="active"]')].flatMap(n => {
+      const asin = n.dataset.asin;
+      const title = (n.querySelector('.sc-product-title .a-truncate-full, .sc-product-title') || {}).textContent?.trim()
+        || n.querySelector('img[alt]')?.alt.trim();
+      if (!asin || !title || seen.has(asin) || n.dataset.isselected === '0') return [];
+      seen.add(asin);
+      const price = L.parseAmount(n.dataset.price);
+      return [{ asin, title, price, total: price === null ? null : price * (parseInt(n.dataset.quantity, 10) || 1) }];
+    });
   }
 
   // --- DOM helpers (everything lives in a shadow root, away from Amazon's styles) ---
@@ -85,6 +107,22 @@
     return n;
   }
 
+  // The CartWatch logo, so nobody mistakes this for part of Amazon.
+  function logo(size) {
+    const svg = (tag, attrs, ...kids) => {
+      const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      n.append(...kids);
+      return n;
+    };
+    return svg('svg', { viewBox: '0 0 16 16', width: size, height: size, 'aria-hidden': 'true' },
+      svg('rect', { width: 16, height: 16, rx: 3, fill: '#37475a' }),
+      svg('rect', { x: 7, y: 8, width: 6, height: 2, rx: 1, fill: '#ff9900' }),
+      svg('path', { d: 'M2 5 L5 5 L7 10 L13 10 L14 6 L7 6', fill: 'none', stroke: '#fff', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+      svg('circle', { cx: 8, cy: 13, r: 1.5, fill: '#fff' }),
+      svg('circle', { cx: 12, cy: 13, r: 1.5, fill: '#fff' }));
+  }
+
   const CSS = `
     :host { all: initial; }
     * { box-sizing: border-box; margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; }
@@ -93,8 +131,7 @@
     .strip { position: fixed; left: 16px; bottom: 16px; z-index: 2147483000; width: 300px; background: #232f3e; color: #fff; border-radius: 10px; padding: 12px 14px; box-shadow: 0 4px 18px rgba(0,0,0,.35); font-size: 13px; line-height: 1.4; }
     .strip.min { width: auto; padding: 0; border-radius: 20px; }
     .strip.min button { background: none; border: 0; color: #fff; padding: 8px 14px; font-weight: 600; }
-    .top { display: flex; align-items: baseline; gap: 8px; }
-    .top strong { font-size: 15px; flex: 1; }
+    .top { display: flex; align-items: center; gap: 8px; }
     .x { background: none; border: 0; color: #c5ced8; padding: 2px 6px; font-size: 12px; }
     .x:hover { color: #fff; }
     .bar { height: 6px; background: #46566a; border-radius: 3px; overflow: hidden; margin: 7px 0 6px; }
@@ -106,6 +143,10 @@
     .prod .hold:hover { background: #4a5c71; }
     .back { position: fixed; inset: 0; z-index: 2147483600; background: rgba(15,20,27,.62); display: flex; align-items: center; justify-content: center; padding: 16px; }
     .dlg { width: 430px; max-width: 100%; max-height: 100%; overflow: auto; background: #fff; color: #1d2630; border-radius: 12px; padding: 22px 24px; box-shadow: 0 14px 50px rgba(0,0,0,.45); font-size: 14px; line-height: 1.5; }
+    .brand { display: flex; align-items: center; gap: 8px; margin: -22px -24px 18px; padding: 10px 24px; background: #232f3e; color: #fff; font-size: 14px; font-weight: 700; }
+    .brand span { font-weight: 400; font-size: 12px; color: #c5ced8; margin-left: auto; }
+    .strip .name { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #d3dbe3; flex: 1; }
+    .strip .sum { font-size: 15px; font-weight: 700; margin-top: 5px; }
     .dlg h2 { font-size: 20px; line-height: 1.3; margin-bottom: 10px; }
     .dlg .name { color: #4d5966; margin-top: -6px; margin-bottom: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .math { background: #f3f5f7; border-radius: 8px; padding: 11px 13px; margin-bottom: 14px; }
@@ -119,8 +160,16 @@
     .days { display: flex; flex-wrap: wrap; gap: 7px; }
     .days button { flex: 1 1 auto; background: #fff; border: 1px solid #b6c0ca; border-radius: 7px; padding: 8px 9px; color: #1d2630; }
     .days button:hover { border-color: #232f3e; background: #f3f5f7; }
-    .any { display: block; margin: 15px auto 0; background: none; border: 0; color: #4d5966; text-decoration: underline; padding: 6px; }
-    .any:disabled { text-decoration: none; cursor: default; }
+    .days button:disabled { opacity: .45; cursor: default; }
+    .items { max-height: 150px; overflow: auto; border: 1px solid #d5dbe1; border-radius: 7px; margin-bottom: 8px; }
+    .items label { display: flex; align-items: center; gap: 9px; padding: 7px 10px; font-size: 13px; cursor: pointer; }
+    .items label + label { border-top: 1px solid #e6eaee; }
+    .items .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .items input { width: 15px; height: 15px; flex-shrink: 0; accent-color: #ff9900; }
+    .any { display: block; width: 100%; margin-top: 16px; background: #fff; border: 1px solid #8a97a5; border-radius: 8px; padding: 9px; font-size: 14px; color: #1d2630; }
+    .any:hover:not(:disabled) { background: #f3f5f7; border-color: #232f3e; }
+    .any:disabled { color: #5d6975; background: #f3f5f7; border-color: #d5dbe1; cursor: default; }
+    .wait { min-height: 20px; margin-top: 5px; text-align: center; font-size: 12px; color: #4d5966; }
   `;
 
   function ensureRoot() {
@@ -146,24 +195,23 @@
     if (state.stripMin) {
       const label = s ? `CartWatch ${Math.round(s.pct)}%` : 'CartWatch';
       ensureRoot().append(el('div', { class: 'strip min' },
-        el('button', { title: 'Show budget', onclick: () => chrome.storage.local.set({ stripMin: false }) }, label)));
+        el('button', { title: 'Show CartWatch budget', onclick: () => chrome.storage.local.set({ stripMin: false }) }, label)));
       return;
     }
 
     const hide = el('button', { class: 'x', title: 'Make smaller', onclick: () => chrome.storage.local.set({ stripMin: true }) }, 'Hide');
-    const box = el('div', { class: 'strip', role: 'region', 'aria-label': 'CartWatch budget' });
+    const box = el('div', { class: 'strip', role: 'region', 'aria-label': 'CartWatch budget' },
+      el('div', { class: 'top' }, el('div', { class: 'name' }, logo(16), 'CartWatch'), hide));
     if (s) {
       const fill = el('div', { class: 'fill' + (s.pct > 100 ? ' over' : s.pct >= 75 ? ' warn' : '') });
       fill.style.width = Math.min(100, s.pct) + '%';
       box.append(
-        el('div', { class: 'top' }, el('strong', {}, `${money(s.spent)} of ${money(s.budget)}`), hide),
+        el('div', { class: 'sum' }, `${money(s.spent)} of ${money(s.budget)}`),
         el('div', { class: 'bar' }, fill),
         el('div', { class: s.remaining < 0 ? 'bad' : 'dim' },
           `${money(s.remaining)} ${s.remaining < 0 ? 'over budget' : 'left'}, ${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} to go`));
-    } else {
-      box.append(el('div', { class: 'top' }, el('strong', {}, 'CartWatch'), hide));
     }
-    if (product) box.append(productPanel(product, !!s));
+    if (product) box.append(productPanel(product));
     ensureRoot().append(box);
   }
 
@@ -211,10 +259,14 @@
       const checkout = !buy && e.target.closest?.(CHECKOUT);
       if (!buy && !checkout) return;
       const product = buy ? readProduct() : null;
-      const amount = buy ? (product?.total ?? null) : readCartTotal();
+      const items = checkout ? readCartItems() : [];
+      const amount = buy ? (product?.total ?? null) : readCartTotal(checkout, items);
       const hold = product && L.activeHold(state.holds, product.asin);
-      if (!L.shouldPause({ settings: state.settings, price: amount, summary: state.summary, hold })) return;
-      openDialog({ kind: buy ? 'buy' : 'cart', product, amount, hold, button: buy || checkout });
+      if (!L.shouldPause({ settings: state.settings, price: amount, summary: state.summary, hold })) {
+        if (hold) markBought([product.asin]);
+        return;
+      }
+      openDialog({ kind: buy ? 'buy' : 'cart', product, items, amount, hold, button: buy || checkout });
       e.preventDefault();
       e.stopImmediatePropagation();
     } catch (err) {
@@ -230,10 +282,11 @@
     if (e.key === 'Escape') { e.stopPropagation(); closeDialog(); }
   }
 
-  function openDialog({ kind, product, amount, hold, button }) {
+  function openDialog({ kind, product, items = [], amount, hold, button }) {
     closeDialog();
     const s = state.summary;
-    const dlg = el('div', { class: 'dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'CartWatch purchase pause' });
+    const dlg = el('div', { class: 'dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'CartWatch purchase pause' },
+      el('div', { class: 'brand' }, logo(20), 'CartWatch', el('span', {}, 'Your budget extension')));
 
     dlg.append(el('h2', {}, kind === 'hold' ? 'How long do you want to wait?' : kind === 'cart' ? 'Ready to check out?' : 'Do you need this now?'));
     if (product) dlg.append(el('div', { class: 'name' }, product.title));
@@ -247,6 +300,9 @@
           el('div', { class: 'row' }, el('span', {}, kind === 'cart' ? 'This cart' : 'This purchase'), el('span', {}, money(amount))),
           el('div', { class: 'row res' + (after < 0 ? ' over' : '') },
             el('span', {}, after < 0 ? 'Over budget by' : 'Left after this'), el('span', {}, money(after))));
+      } else {
+        math.append(el('div', { class: 'row res' + (s.remaining < 0 ? ' over' : '') },
+          el('span', {}, s.remaining < 0 ? 'Already over budget by' : 'Left this month'), el('span', {}, money(s.remaining))));
       }
       dlg.append(math);
     }
@@ -266,29 +322,68 @@
     if (product && !hold) {
       if (kind !== 'hold') dlg.append(el('div', { class: 'lbl' }, 'Or hold it and decide later'));
       const days = el('div', { class: 'days' }, ...HOLD_CHOICES.map(([n, label]) =>
-        el('button', { onclick: () => { addHold(product, n); closeDialog(); } }, label)));
+        el('button', { onclick: () => { addHolds([product], n); closeDialog(); } }, label)));
       dlg.append(days);
       focusTarget ||= days.firstChild;
     }
+
+    if (kind === 'cart') dlg.append(...cartHoldSection(items, dlg));
 
     if (kind === 'hold') {
       dlg.append(el('button', { class: 'any', onclick: closeDialog }, 'Never mind'));
     } else {
       let left = Math.max(0, state.settings.pauseSeconds);
       const text = kind === 'cart' ? 'Continue to checkout' : 'Buy anyway';
-      const any = el('button', { class: 'any', disabled: left > 0, onclick: () => { closeDialog(); replay(button); } });
+      const any = el('button', { class: 'any', onclick: () => {
+        markBought(product ? [product.asin] : items.map(i => i.asin));
+        closeDialog();
+        replay(button);
+      } }, text);
+      // A bare countdown looks like it will continue by itself, so say that it won't.
+      const wait = el('p', { class: 'wait' });
       const tick = () => {
         any.disabled = left > 0;
-        any.textContent = left > 0 ? `${text} (${left})` : text;
-        if (left-- > 0 && any) setTimeout(() => { if (any.isConnected) tick(); }, 1000);
+        wait.textContent = left > 0 ? `Take a moment. You can click this in ${left} ${left === 1 ? 'second' : 'seconds'}.` : '';
+        if (left-- > 0) setTimeout(() => { if (any.isConnected) tick(); }, 1000);
       };
       tick();
-      dlg.append(any);
+      dlg.append(any, wait);
     }
 
     ensureRoot().append(el('div', { class: 'back', onclick: e => { if (e.target === e.currentTarget) closeDialog(); } }, dlg));
     document.addEventListener('keydown', onKey, true);
     focusTarget?.focus();
+  }
+
+  // Lets the user put cart items on hold. CartWatch never edits the cart itself, so
+  // afterwards it explains how to keep the held items out of this order.
+  function cartHoldSection(items, dlg) {
+    const free = items.filter(i => !L.activeHold(state.holds, i.asin));
+    const label = el('div', { class: 'lbl' }, 'Or hold something and decide later');
+    if (!free.length) {
+      return items.length ? [] : [label, el('p', { class: 'note' }, 'Open the item\'s Amazon page and click "Hold this for later" in the CartWatch box.')];
+    }
+    const boxes = free.map(i => el('input', { type: 'checkbox', checked: free.length === 1 }));
+    const days = el('div', { class: 'days' }, ...HOLD_CHOICES.map(([n, text]) => el('button', {
+      onclick: () => {
+        const chosen = free.filter((i, k) => boxes[k].checked);
+        addHolds(chosen, n);
+        const one = chosen.length === 1;
+        const done = el('button', { class: 'skip', onclick: closeDialog }, 'Back to my cart');
+        dlg.replaceChildren(dlg.firstChild,
+          el('h2', {}, `${one ? '1 item' : `${chosen.length} items`} on hold for ${text}`),
+          el('p', { class: 'note' }, `${one ? "It's" : "They're"} still in your cart. Click "Save for later" under ${one ? 'it' : 'each one'} so ${one ? "it isn't" : "they aren't"} part of this order. CartWatch will ask you again when the time is up.`),
+          done);
+        done.focus();
+      },
+    }, text)));
+    const sync = () => { const none = !boxes.some(b => b.checked); for (const b of days.children) b.disabled = none; };
+    boxes.forEach(b => b.addEventListener('change', sync));
+    sync();
+    return [label,
+      el('div', { class: 'items' }, ...free.map((i, k) => el('label', { title: i.title }, boxes[k],
+        el('span', { class: 't' }, i.title), i.total !== null && el('span', {}, money(i.total))))),
+      days];
   }
 
   function replay(button) {
@@ -297,13 +392,17 @@
     try { target.click(); } finally { bypass = false; }
   }
 
-  function addHold(p, days) {
-    updateHolds(holds => [...holds, L.makeHold({ ...p, symbol, origin, days })]);
+  function addHolds(products, days) {
+    updateHolds(holds => [...holds, ...products.map(p => L.makeHold({ ...p, symbol, origin, days }))]);
+  }
+
+  function markBought(asins) {
+    updateHolds(holds => L.markBought(holds, origin, asins));
   }
 
   function recordSkip(p, amount) {
     updateHolds(holds => {
-      const rest = holds.filter(h => !(h.asin === p.asin && (h.status === 'waiting' || h.status === 'due')));
+      const rest = holds.filter(h => !(h.asin === p.asin && h.origin === origin && h.status !== 'bought'));
       return [...rest, { ...L.makeHold({ ...p, price: amount ?? p.price, symbol, origin, days: 0 }), status: 'skipped' }];
     });
   }
