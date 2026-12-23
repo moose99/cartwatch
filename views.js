@@ -306,6 +306,29 @@ globalThis.CartWatchViews = (() => {
     return table;
   }
 
+  // Asks where to save, because only then can we tell a saved file from a cancelled one.
+  async function saveFile(name, blob) {
+    if (window.showSaveFilePicker) {
+      try {
+        const file = await window.showSaveFilePicker({
+          suggestedName: name, startIn: 'downloads', types: [{ description: 'Spreadsheet (CSV)', accept: { 'text/csv': ['.csv'] } }],
+        });
+        const out = await file.createWritable();
+        await out.write(blob);
+        await out.close();
+        return `Saved as ${file.name}.`;
+      } catch (e) {
+        if (e.name === 'AbortError') return 'Cancelled. Nothing was saved.';
+        console.warn('[CartWatch] save failed:', e);
+        return "Couldn't save the file. If it's open in another program, close it and try again.";
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    el('a', { href: url, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return 'Download started. Chrome shows when it is done.';
+  }
+
   function initExport() {
     $('export-btn').addEventListener('click', () => { $('export-overlay').style.display = 'flex'; renderExport(); });
     $('export-range').addEventListener('change', renderExport);
@@ -316,11 +339,9 @@ globalThis.CartWatchViews = (() => {
     });
     $('export-csv').addEventListener('click', async () => {
       const table = await renderExport();
+      const name = `cartwatch-orders-${$('export-range').value === 'last' ? new Date().getFullYear() - 1 : L.ymd(new Date())}.csv`;
       // The leading mark tells Excel the file is UTF-8, so names and £ or ₹ read correctly.
-      const url = URL.createObjectURL(new Blob(['\ufeff' + L.toCsv(table)], { type: 'text/csv' }));
-      el('a', { href: url, download: `cartwatch-orders-${$('export-range').value === 'last' ? new Date().getFullYear() - 1 : L.ymd(new Date())}.csv` }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-      $('export-status').textContent = 'Saved to your downloads folder.';
+      $('export-status').textContent = await saveFile(name, new Blob(['\ufeff' + L.toCsv(table)], { type: 'text/csv' }));
     });
     $('export-copy').addEventListener('click', async () => {
       const table = await renderExport();

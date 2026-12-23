@@ -166,6 +166,7 @@ test('categories are guessed from names', () => {
     'Hanging Shower Organizer': 'Home',
     'Acme Magnetic Hooks, 2 Pack, for Hanging Coats and Hats': 'Home',
     'Acme Shoe Rack, 3 Tier': 'Home',
+    'Acme Bow Kitten Heels': 'Clothing & shoes',
     'Acme Winter Coat with Hood': 'Clothing & shoes',
     'Vitamin Gummies, 90 Count': 'Health',
     'Acme Stone Sealer 511': 'Tools & home improvement',
@@ -274,4 +275,18 @@ test('months that may be missing an unreadable order', () => {
   assert.deepEqual(un(['2026-04', null]), ['2026-03,2026-04', 1]);
   assert.deepEqual(un(['2026-10', null, '2026-09']), ['', 0]); // newer than the range
   assert.deepEqual(un(['2026-02', null]), ['', 0]);            // older than the range
+});
+
+test('scan progress counts months and never goes backward', () => {
+  const now = new Date(2026, 11, 23, 12).getTime();
+  const at = (partStart, partTarget, oldest) => { const p = L.scanProgress({ start: '2025-12', target: '2026-12', partStart, partTarget, oldest }, now); return [p.month, p.of, Math.round(p.pct)]; };
+  const steps = [at('2025-12', '2025-12', null), at('2025-12', '2025-12', '2025-12-16'), at('2025-12', '2025-12', '2025-11-30'),
+    at('2026-01', '2026-12', null), at('2026-01', '2026-12', '2026-12-20'), at('2026-01', '2026-12', '2026-06-15'), at('2026-01', '2026-12', '2026-01-01'), at('2026-01', '2026-12', '2025-12-30')];
+  assert.deepEqual(steps[0], [1, 13, 0]);
+  assert.deepEqual(steps[3], [2, 13, 8]);
+  assert.deepEqual(steps[5], [8, 13, 57]);
+  assert.deepEqual(steps.at(-1), [13, 13, 100]);
+  for (let i = 1; i < steps.length; i++) assert(steps[i][0] >= steps[i - 1][0] && steps[i][2] >= steps[i - 1][2]);
+  const one = L.scanProgress({ start: '2026-12', target: '2026-12', partStart: '2026-12', partTarget: '2026-12', oldest: '2026-12-12' }, now);
+  assert.deepEqual([one.month, one.of, Math.round(one.pct)], [1, 1, 51]);
 });

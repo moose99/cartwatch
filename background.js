@@ -220,6 +220,23 @@ async function pageOverdue(step) {
   await failScan(`Amazon took too long to load page ${scan.currentStartIndex / PAGE_SIZE + 1} of your ${scan.year} orders. Try again in a moment.`);
 }
 
+// What the CartWatch window and the scan tab show while a scan is running.
+const runningStatus = () => ({
+  scanning: true,
+  scanned: scanState.cumScanned + scanState.scanned,
+  monthFound: scanState.cumMonthFound + scanState.monthFound,
+  total: scanState.total,
+  phase: 'orders',
+  startedAt: scanState.startedAt,
+  targetMonth: scanState.overallTargetMonth,
+  startMonth: scanState.overallStartMonth,
+  currentScanMonth: scanState.currentScanMonth,
+  progress: L.scanProgress({
+    start: scanState.overallStartMonth, target: scanState.overallTargetMonth,
+    partStart: scanState.startMonth, partTarget: scanState.targetMonth, oldest: scanState.oldestDate,
+  }),
+});
+
 // Shown when pointing at "Last scanned", to see how long scans really take.
 const scanStats = () => ({
   pages: scanState.pages, reloads: scanState.reloads, slowest: Math.round(scanState.slowest),
@@ -351,6 +368,7 @@ async function startSegment() {
     total: null,
     completedMonths: data.completedMonths, // full map so quick-exit can check every month in range
     currentScanMonth: seg.targetMonth,
+    oldestDate: null,          // how far back this segment has been read, for the progress bar
 
     // Binary search state
     phase: 'discover',
@@ -365,17 +383,7 @@ async function startSegment() {
   });
 
   await chrome.storage.local.set({
-    scanStatus: {
-      scanning: true,
-      scanned: scanState.cumScanned,
-      monthFound: scanState.cumMonthFound,
-      total: null,
-      phase: 'orders',
-      startedAt: scanState.startedAt,
-      targetMonth: scanState.overallTargetMonth,
-      startMonth: scanState.overallStartMonth,
-      currentScanMonth: scanState.currentScanMonth,
-    }
+    scanStatus: runningStatus()
   });
 
   const url = buildUrl(scanState.baseUrl, seg.year, 0);
@@ -477,17 +485,7 @@ async function handlePageScraped({ orders, cards, totalCount, isOrdersPage, year
   if (scanState.phase === 'discover') {
     // Update progress during discover phase (no order writes yet)
     await chrome.storage.local.set({
-      scanStatus: {
-        scanning: true,
-        scanned: scanState.cumScanned + scanState.scanned,
-        monthFound: scanState.cumMonthFound + scanState.monthFound,
-        total: scanState.total,
-        phase: 'orders',
-        startedAt: scanState.startedAt,
-        targetMonth: scanState.overallTargetMonth,
-        startMonth: scanState.overallStartMonth,
-        currentScanMonth: scanState.currentScanMonth,
-      }
+      scanStatus: runningStatus()
     });
     return discoverStep(orders);
   }
@@ -558,6 +556,7 @@ async function collectStep(orders) {
   });
 
   scanState.monthFound += targetOrders.length;
+  scanState.oldestDate = orders.at(-1)?.date || scanState.oldestDate;
 
   // Track the oldest month touched on this page so the UI can show which month is being processed.
   if (targetOrders.length > 0) {
@@ -572,17 +571,7 @@ async function collectStep(orders) {
   await chrome.storage.local.set({
     orders: { ...allOrders, ...stored },
     lastScan: Date.now(),
-    scanStatus: {
-      scanning: true,
-      scanned: scanState.cumScanned + scanState.scanned,
-      monthFound: scanState.cumMonthFound + scanState.monthFound,
-      total: scanState.total,
-      phase: 'orders',
-      startedAt: scanState.startedAt,
-      targetMonth: scanState.overallTargetMonth,
-      startMonth: scanState.overallStartMonth,
-      currentScanMonth: scanState.currentScanMonth,
-    },
+    scanStatus: runningStatus(),
   });
 
   if (passedMonth) {

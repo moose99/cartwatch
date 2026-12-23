@@ -306,8 +306,10 @@
   function renderScanProgress(status, lastScanTs) {
     const scanning = !!(status && status.scanning && !isStale(status));
     $('scan-btn').disabled = scanning;
-    $('scan-label').textContent = scanning ? 'Scanning...' : 'Update orders';
-    $('scan-bar-wrap').style.display = scanning ? '' : 'none';
+    const p = scanning ? status.progress : null;
+    $('scan-label').textContent = !scanning ? 'Update orders' : !p ? 'Starting...' : p.of > 1 ? `Month ${p.month} of ${p.of}` : `Reading ${Math.round(p.pct)}%`;
+    $('scan-btn').classList.toggle('scanning', scanning);
+    $('scan-btn').style.setProperty('--done', `${p ? p.pct : 0}%`);
 
     const lines = (a, b) => $('last-scan').replaceChildren(el('span', {}, a), ...(b ? [el('span', {}, b)] : []));
     const note = !scanning && status && (status.error || status.info);

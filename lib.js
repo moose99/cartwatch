@@ -111,6 +111,21 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return start;
   }
 
+  // How far a scan is. Years are read oldest first, but each year is read newest first.
+  // Returns the month being read, how many there are, and the share done by date, so
+  // the bar also moves within a month.
+  function scanProgress({ start, target, partStart, partTarget, oldest }, now = Date.now()) {
+    const index = ym => { const [y, m] = ym.split('-').map(Number); return y * 12 + m; };
+    const of = index(target) - index(start) + 1, before = index(partStart) - index(start);
+    if (!oldest) return { month: before + 1, of, pct: (before / of) * 100 };
+    const at = oldest.slice(0, 7) < partStart ? partStart : oldest.slice(0, 7) > partTarget ? partTarget : oldest.slice(0, 7);
+    const from = new Date(`${partStart}-01T00:00`).getTime(), to = Math.min(nextMonthStart(partTarget), now);
+    const [y, m, d] = oldest.split('-').map(Number);
+    const read = Math.min(1, Math.max(0, (to - new Date(y, m - 1, d).getTime()) / Math.max(1, to - from)));
+    const months = index(partTarget) - index(partStart) + 1;
+    return { month: before + index(partTarget) - index(at) + 1, of, pct: ((before + read * months) / of) * 100 };
+  }
+
   // Which months may be missing orders that could not be read. cards lists the month
   // of every order in page order, newest first, with null for an unreadable one. Such
   // an order lies between its nearest readable neighbors; past either end it could be
@@ -262,7 +277,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // Amazon's order list has no categories, so this guesses from the product name.
   // The first rule that matches wins, so specific rules come before general ones.
   const CATEGORY_RULES = [
-    ['Pets', 'dogs?|cats?|kitten|puppy|feline|canine|pets?|kibble|litter|friskies|purina|iams|greenies|milk-bone|catnip|aquarium'],
+    ['Pets', 'dogs?|cats?|kitten(?! heels?)|puppy|feline|canine|pets?|kibble|litter|friskies|purina|iams|greenies|milk-bone|catnip|aquarium'],
     ['Baby', 'baby|babies|diapers?|toddler|infant|pacifier|stroller'],
     ['Gift cards', 'gift cards?|egift|amazon balance'],
     ['Flowers & gifts', 'bouquets?|flowers?|greeting cards?|gift wrap|gift bags?'],
@@ -271,7 +286,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     ['Household supplies', 'dishwasher|detergent|laundry|paper towels?|toilet paper|bath tissue|facial tissues?|trash bags?|garbage bags?|cleaners?|cleaning|disinfect\\w*|sponges?|dish soap|hand soap|bleach|fabric softener|dryer sheets|foil|plastic wrap|zipper bags|storage bags|napkins|batteries|light bulbs?'],
     // Things that hold clothes, before the clothes themselves.
     ['Home', '(?:magnetic|coat|towel|wall|adhesive|cruise|robe|key|hat) hooks?|hooks? for hanging|(?:coat|shoe|hat|clothes|garment) (?:racks?|hangers?|organizers?|hooks?)'],
-    ['Clothing & shoes', 'shirts?|t-shirts?|pants|sweatpants|sweatshirts?|sweaters?|leggings|joggers?|shorts|jeans|socks?|shoes?|sneakers?|boots?|sandals|slippers|jackets?|coats?|hoodies?|dress|dresses|skirts?|bras?|underwear|boxers?|briefs|gloves|hats?|beanie|scarf|belts?|mittens?|(?<!apple )watch|sunglasses|handbags?|wallets?|fleece|swimsuits?|pajamas'],
+    ['Clothing & shoes', 'shirts?|t-shirts?|pants|sweatpants|sweatshirts?|sweaters?|leggings|joggers?|shorts|jeans|socks?|shoes?|heels|sneakers?|boots?|sandals|slippers|jackets?|coats?|hoodies?|dress|dresses|skirts?|bras?|underwear|boxers?|briefs|gloves|hats?|beanie|scarf|belts?|mittens?|(?<!apple )watch|sunglasses|handbags?|wallets?|fleece|swimsuits?|pajamas'],
     ['Kitchen', 'cookware|skillet|frying pan|saucepan|cutting boards?|knives|knife|blenders?|air fryer|coffee maker|espresso machine|kettle|mugs?|tumblers?|water bottles?|bakeware|spatulas?|measuring cups?|food storage|kitchen|can opener|toaster'],
     ['Groceries', 'coffee|tea|snacks?|popcorn|chips|crackers|cookies|chocolate|candy|cereal|oatmeal|granola|protein|pasta|rice|beans|sauce|soup|broth|spices?|seasoning|salt|sugar|agave|honey|syrup|flour|olive oil|avocado oil|coconut oil|vinegar|nuts|almonds|cashews|peanuts?|peanut butter|sparkling|la croix|soda|juice|drink mix|electrolytes?|milk|cheese|gluten free|keto|gum|jerky|tuna|whole foods|amazon fresh'],
     ['Electronics', 'macbook|imac|chromebook|airpods|apple watch|smart ?watch|gopro|kindle|usb|usb-c|hdmi|chargers?|charging|cables?|adapters?|bluetooth|wireless|earbuds|headphones?|speakers?|monitors?|keyboards?|mouse|laptops?|tablets?|ipad|iphone|phone case|screen protector|ssd|hard drive|memory card|routers?|wi-?fi|webcams?|cameras?|smart plug|echo dot|fire tv|printers?|power bank|hubs?'],
@@ -506,7 +521,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   return {
     DAY, ORIGINS, DEFAULT_SETTINGS,
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, netAmount, budgetSummary,
-    monthKey, monthIsFresh, monthIsSettled, skipSettled, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
+    monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
