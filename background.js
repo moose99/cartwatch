@@ -159,10 +159,10 @@ function isStale(s) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startScan') {
-    beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth, { force: !!msg.force }).catch(console.error);
+    beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth, { force: !!msg.force, all: !!msg.all }).catch(console.error);
   }
   if (msg.type === 'pageScraped' && scanState && sender.tab?.id === scanState.tabId) {
-    handlePageScraped(msg.orders, msg.totalCount, msg.cardCount).catch(console.error);
+    handlePageScraped(msg).catch(console.error);
   }
   if (msg.type === 'isScanActive') {
     sendResponse({ active: scanState !== null });
@@ -267,29 +267,47 @@ function splitIntoYearSegments(startMonth, endMonth) {
   return segments;
 }
 
-// force: read every month again even if nothing seems to have changed.
+// force: read the months again even if nothing seems to have changed, except settled
+//   ones (see lib.js), which cannot change any more.
+// all: read the settled ones too.
 // quiet: started by a page visit, not by the user.
-async function beginScan(baseUrl, targetMonth, startMonth, { force = false, quiet = false } = {}) {
+async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all = false, quiet = false } = {}) {
   if (!startMonth) startMonth = targetMonth;
   if (scanState && !isStale(scanState)) {
     // Busy. Remember what the user asked for and run it next; a background refresh can wait.
-    if (!quiet) pendingScan = [baseUrl, targetMonth, startMonth, { force }];
+    if (!quiet) pendingScan = [baseUrl, targetMonth, startMonth, { force, all }];
     return;
   }
 
-  scanState = {
+  // Set before anything is awaited, so a second request always sees this one.
+  const scan = scanState = {
     force,
     quiet,
     baseUrl,
     startedAt: Date.now(),
+    begunAt: Date.now(),
     overallStartMonth: startMonth,
     overallTargetMonth: targetMonth,
-    segments: splitIntoYearSegments(startMonth, targetMonth), // remaining year-segments, oldest first
+    segments: [],              // remaining year-segments, oldest first
     cumScanned: 0,
     cumMonthFound: 0,
+    cumUnread: 0,              // orders that could not be read
+    pages: 0,
+    skippedMonths: 0,
+    retriesLeft: 3,            // reloads that may fail to help before giving up on them
+    shortPagesOk: false,       // true once a page is known to list fewer orders than expected
     didWork: false, // true once any segment actually scans (not just quick-exits)
     tabId: null,
   };
+
+  if (!all) {
+    const d = await chrome.storage.local.get({ completedMonths: {}, orders: {} });
+    if (scanState !== scan) return;
+    const from = L.skipSettled(startMonth, targetMonth, d.completedMonths, L.ordersForSite(d.orders, baseUrl), baseUrl);
+    scan.skippedMonths = monthsBetween(startMonth, from).length - 1;
+    scan.overallStartMonth = startMonth = from;
+  }
+  scan.segments = splitIntoYearSegments(startMonth, targetMonth);
 
   await startSegment();
 }
@@ -327,6 +345,8 @@ async function startSegment() {
     lastPageIndex: null,       // fixed end-of-year boundary used by collect phase
     currentStartIndex: 0,
     retried: false,            // one reload is allowed when a page comes back empty
+    reloadedIndex: null,       // the page being read a second time because orders were missing
+    cards: [],                 // month of every order seen while collecting, null if unreadable
     probes: 0,                 // count of discover-phase page loads
   });
 
@@ -370,8 +390,9 @@ async function navigateToStartIndex(startIndex) {
   armPageTimer();
 }
 
-async function handlePageScraped(orders, totalCount, cardCount) {
+async function handlePageScraped({ orders, cards, totalCount, isOrdersPage }) {
   clearPageTimer();
+  scanState.pages++;
   scanState.startedAt = Date.now(); // still making progress, so not stale
   // Capture year total from the first page
   if (totalCount !== null && scanState.total === null) {
@@ -389,10 +410,31 @@ async function handlePageScraped(orders, totalCount, cardCount) {
     }
   }
 
+  // Not the order list at all. Stop and say so instead of reporting "no orders".
+  if (!isOrdersPage && cards.length === 0 && totalCount === null) {
+    return failScan('Amazon showed a different page instead of your orders. It may want you to sign in or confirm you are not a robot. Open your orders on Amazon, then try again.');
+  }
+
+  // Some orders did not load. Read the page once more before going on without them.
+  const expected = scanState.total === null ? 0 : Math.max(0, Math.min(PAGE_SIZE, scanState.total - scanState.currentStartIndex));
+  const short = cards.length < expected && !scanState.shortPagesOk;
+  if (short || cards.includes(null)) {
+    if (scanState.reloadedIndex !== scanState.currentStartIndex && scanState.retriesLeft > 0) {
+      scanState.reloadedIndex = scanState.currentStartIndex;
+      scanState.retried = true;
+      return navigateToStartIndex(scanState.currentStartIndex);
+    }
+    if (scanState.reloadedIndex === scanState.currentStartIndex) {
+      scanState.retriesLeft--;
+      if (short && cards.length > 0) scanState.shortPagesOk = true; // the same twice: that is how Amazon lists them
+    }
+  }
+
   scanState.scanned += orders.length;
+  scanState.pageCards = cards;
 
   if (orders.length === 0) {
-    if (cardCount > 0) {
+    if (cards.length > 0) {
       // Orders are there but none could be read. Step over this page; the binary
       // search cannot use it, so walk forward from the last known position instead.
       if (scanState.phase === 'collect') return collectStep(orders);
@@ -439,7 +481,8 @@ async function discoverStep(orders) {
   const { targetMonth, currentStartIndex } = scanState;
   const lastMonth = orders[orders.length - 1].date?.slice(0, 7);
 
-  if (lastMonth <= targetMonth) {
+  // If the page's last order is unreadable, it may already be from the target month.
+  if (lastMonth <= targetMonth || scanState.pageCards.at(-1) === null) {
     // page contains target-or-older orders; boundary is here or earlier
     scanState.hi = currentStartIndex;
   } else {
@@ -467,6 +510,7 @@ async function discoverStep(orders) {
 // Linear scan forward collecting orders in [startMonth, targetMonth] until we cross before startMonth.
 async function collectStep(orders) {
   const { stored, startMonth, targetMonth } = scanState;
+  scanState.cards.push(...scanState.pageCards);
   const targetOrders = orders.filter(o => {
     const m = o.date?.slice(0, 7);
     return m && m >= startMonth && m <= targetMonth;
@@ -545,11 +589,14 @@ async function finalizeSegment(opts = {}) {
   // Mark this segment's months as fully scanned, with the year's order count. Only happens
   // on a clean finalize (not on timeout/tab-close, and not on a quick-exit where nothing
   // changed), so an interrupted scan won't falsely mark months complete.
+  const unread = L.unreadMonths(scanState.cards, scanState.startMonth, scanState.targetMonth);
+  scanState.cumUnread += unread.count;
   if (!opts.upToDate && scanState.total !== null) {
     const { completedMonths } = await chrome.storage.local.get({ completedMonths: {} });
     const monthUpdates = {};
-    monthsBetween(scanState.startMonth, scanState.targetMonth).forEach(m => {
-      monthUpdates[L.monthKey(scanState.baseUrl, m)] = { at: Date.now(), total: scanState.total };
+    // A month that may be missing an unreadable order is not finished.
+    monthsBetween(scanState.startMonth, scanState.targetMonth).filter(m => !unread.months.has(m)).forEach(m => {
+      monthUpdates[L.monthKey(scanState.baseUrl, m)] = { at: Date.now(), total: scanState.total, full: true };
     });
     await chrome.storage.local.set({ completedMonths: { ...completedMonths, ...monthUpdates } });
   }
@@ -567,12 +614,17 @@ async function finishScan() {
   // synchronously, and that listener nulls scanState if tabId still matches.
   scanState.tabId = null;
   if (tabId) { try { await chrome.tabs.remove(tabId); } catch (e) {} }
-  const { cumScanned: scanned, cumMonthFound: monthFound, overallStartMonth, overallTargetMonth, didWork } = scanState;
+  const { cumScanned: scanned, cumMonthFound: monthFound, overallStartMonth, overallTargetMonth, didWork, cumUnread, skippedMonths, pages, begunAt } = scanState;
   const storageUpdate = { scanTabId: null };
   if (!didWork) {
     storageUpdate.scanStatus = { scanning: false, upToDate: true };
   } else {
-    const finalStatus = { scanning: false, scanned, monthFound, targetMonth: overallTargetMonth, startMonth: overallStartMonth };
+    const finalStatus = {
+      scanning: false, scanned, monthFound, targetMonth: overallTargetMonth, startMonth: overallStartMonth,
+      pages, seconds: Math.round((Date.now() - begunAt) / 1000),
+    };
+    if (skippedMonths) finalStatus.info = `Skipped ${skippedMonths} older ${skippedMonths === 1 ? 'month' : 'months'} already read in full.`;
+    if (cumUnread) finalStatus.info = `${cumUnread} ${cumUnread === 1 ? 'order' : 'orders'} couldn't be read, so your totals may be too low. Try again later.`;
     if (monthFound === 0) {
       const label = overallStartMonth === overallTargetMonth ? overallTargetMonth : `${overallStartMonth} to ${overallTargetMonth}`;
       finalStatus.info = `No orders found for ${label}.`;

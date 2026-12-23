@@ -10,11 +10,15 @@
       if (reported) return;
       reported = true;
 
-      const orders = scrapeOrders();
-      const nextUrl = getNextUrl();
-      const totalCount = getTotalCount();
-      const cardCount = document.querySelectorAll('.order-card').length;
-      chrome.runtime.sendMessage({ type: 'pageScraped', orders, nextUrl, totalCount, cardCount });
+      const parsed = orderCards().map(parseOrderCard);
+      chrome.runtime.sendMessage({
+        type: 'pageScraped',
+        orders: parsed.filter(Boolean),
+        cards: parsed.map(o => (o ? o.date.slice(0, 7) : null)), // null: an order that could not be read
+        nextUrl: getNextUrl(),
+        totalCount: getTotalCount(),
+        isOrdersPage: isOrdersPage(),
+      });
     });
 
     chrome.storage.local.get({ scanStatus: null }, ({ scanStatus }) => {
@@ -28,28 +32,35 @@
     });
   }
 
-  // Poll until order cards have visible content (decryption complete), with timeout.
+  const orderCards = () => [...document.querySelectorAll('.order-card')].filter(c => !c.parentElement.closest('.order-card'));
+
+  // How many orders this page should list, or 0 when Amazon does not show a count.
+  function expectedCards() {
+    const start = parseInt(new URLSearchParams(location.search).get('startIndex'), 10) || 0;
+    return Math.max(0, Math.min(10, (getTotalCount() || 0) - start));
+  }
+
+  // Amazon fills in the orders one by one after the page loads. Wait until all of them
+  // are readable, or until nothing has changed for two seconds, but at most 8 seconds.
   function waitForDecryptedOrders(callback) {
     const start = Date.now();
+    let seen = '', changedAt = start;
     function check() {
-      const card = document.querySelector('.order-card');
-      if (card && card.querySelector('li.order-header__header-list-item')) {
-        callback();
-        return;
-      }
-      if (Date.now() - start > 8000) { callback(); return; }
+      const cards = orderCards(), now = Date.now();
+      const ready = cards.filter(c => c.querySelector('li.order-header__header-list-item')).length;
+      if (`${ready}/${cards.length}` !== seen) { seen = `${ready}/${cards.length}`; changedAt = now; }
+      const all = ready > 0 && ready === cards.length && ready >= expectedCards();
+      if (all || (ready > 0 && now - changedAt > 2000) || now - start > 8000) { callback(); return; }
       setTimeout(check, 300);
     }
     setTimeout(check, 600);
   }
 
-  function scrapeOrders() {
-    const results = [];
-    document.querySelectorAll('.order-card').forEach(card => {
-      const o = parseOrderCard(card);
-      if (o) results.push(o);
-    });
-    return results;
+  // Tells a year with no orders from some other page, such as "confirm you're human".
+  function isOrdersPage() {
+    if (document.querySelector('form[action*="validateCaptcha" i], #captchacharacters')) return false;
+    return !!document.querySelector('.order-card, [name="timeFilter"], #time-filter, .your-orders-content-container, #ordersContainer')
+      || /\borders?\s+placed\b|\bplaced any orders\b|\bno orders\b/i.test(document.body.innerText);
   }
 
   function getNextUrl() {

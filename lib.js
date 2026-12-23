@@ -81,7 +81,9 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // --- Scan freshness ---
 
   // completedMonths is keyed by site and month, because each Amazon site has its own
-  // orders. Each entry is { at: when it was read, total: the year's order count then }.
+  // orders. Each entry is { at: when it was read, total: the year's order count then,
+  // full: every order on its pages was readable }. Entries without full were saved
+  // before that was checked, so they are never trusted for good.
   const monthKey = (origin, ym) => `${origin}|${ym}`;
   const nextMonthStart = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 1).getTime(); };
 
@@ -90,8 +92,43 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // the count does not change when a refund is issued. An old month cannot change.
   function monthIsFresh(ym, entry, total, now = Date.now()) {
     if (!entry?.at) return false;
-    if (entry.at > nextMonthStart(ym) + 90 * DAY) return true;
+    if (monthIsSettled(ym, entry)) return true;
     return entry.total === total && now - entry.at < 12 * 60 * 60 * 1000;
+  }
+
+  // Whether a month never needs reading again: nothing new can appear in it, and it
+  // was read long enough after it ended for returns and refunds to have finished. A
+  // return still waiting for its refund gets longer, but not forever, because Amazon
+  // never updates some of them.
+  function monthIsSettled(ym, entry, returnPending = false) {
+    return !!entry?.full && entry.at > nextMonthStart(ym) + (returnPending ? 180 : 90) * DAY;
+  }
+
+  // Moves the start of a scan past settled months. The last month is always read.
+  function skipSettled(start, target, completed, orders, origin) {
+    const pending = new Set(Object.values(orders || {}).filter(isReturnPending).map(o => o.date?.slice(0, 7)));
+    while (start < target && monthIsSettled(start, completed?.[monthKey(origin, start)], pending.has(start))) start = offsetMonth(start, 1);
+    return start;
+  }
+
+  // Which months may be missing orders that could not be read. cards lists the month
+  // of every order in page order, newest first, with null for an unreadable one. Such
+  // an order lies between its nearest readable neighbors; past either end it could be
+  // anywhere up to the edge of the range.
+  function unreadMonths(cards, start, target) {
+    const months = new Set();
+    let count = 0;
+    for (let i = 0; i < cards.length; i++) {
+      if (cards[i]) continue;
+      let end = i;
+      while (end < cards.length && !cards[end]) end++;
+      const newest = i > 0 && cards[i - 1] < target ? cards[i - 1] : target;
+      const oldest = end < cards.length && cards[end] > start ? cards[end] : start;
+      if (oldest <= newest) count += end - i;
+      for (let m = oldest; m <= newest; m = offsetMonth(m, 1)) months.add(m);
+      i = end;
+    }
+    return { months, count };
   }
 
   // Whether an export can claim to have the whole month. A month read before it
@@ -469,7 +506,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   return {
     DAY, ORIGINS, DEFAULT_SETTINGS,
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, netAmount, budgetSummary,
-    monthKey, monthIsFresh, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
+    monthKey, monthIsFresh, monthIsSettled, skipSettled, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,

@@ -318,6 +318,7 @@
       lines(formatMonthLabel(status.currentScanMonth || status.targetMonth || viewMonth), `${status.monthFound || 0} found`);
       return;
     }
+    $('last-scan').title = status?.pages ? `Read ${status.pages} ${status.pages === 1 ? 'page' : 'pages'} in ${status.seconds} seconds` : '';
     if (lastScanTs) {
       lines(status?.upToDate ? 'Up to date' : 'Last scanned',
         new Date(lastScanTs).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
@@ -338,7 +339,7 @@
 
   // force: read the months again even if the order count has not changed. Without
   // it, a refund on an existing order could be missed.
-  async function startScan({ force = false, startMonth, targetMonth } = {}) {
+  async function startScan({ force = false, all = false, startMonth, targetMonth } = {}) {
     // Use the site scanned last time while it's open, else a supported site that is
     // open, else last time's. Only warn about an unsupported site if none was ever used.
     const { amazonOrigin: saved } = await chrome.storage.local.get({ amazonOrigin: null });
@@ -362,7 +363,7 @@
 
     safeSet({ amazonOrigin: baseUrl }, () => {
       if (startMonth) {
-        chrome.runtime.sendMessage({ type: 'startScan', baseUrl, targetMonth, startMonth, force });
+        chrome.runtime.sendMessage({ type: 'startScan', baseUrl, targetMonth, startMonth, force, all });
       } else if (CartWatchViews.tabs.includes(activeTab)) {
         CartWatchViews.scanRange(activeTab).then(range =>
           chrome.runtime.sendMessage({ type: 'startScan', baseUrl, ...range, force }));

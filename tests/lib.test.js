@@ -39,7 +39,8 @@ test('a month is skipped only when nothing in it can have changed', () => {
   assert.equal(L.monthIsFresh('2026-12', { at: now - hour, total: 50 }, 50, now), true);
   assert.equal(L.monthIsFresh('2026-12', { at: now - hour, total: 50 }, 51, now), false, 'new order');
   assert.equal(L.monthIsFresh('2026-12', { at: now - 13 * hour, total: 50 }, 50, now), false, 'refund possible');
-  assert.equal(L.monthIsFresh('2026-03', { at: new Date(2026, 9, 1).getTime(), total: 30 }, 50, now), true, 'old month');
+  assert.equal(L.monthIsFresh('2026-03', { at: new Date(2026, 9, 1).getTime(), total: 30, full: true }, 50, now), true, 'old month');
+  assert.equal(L.monthIsFresh('2026-03', { at: new Date(2026, 9, 1).getTime(), total: 30 }, 50, now), false, 'read before every order was checked');
   assert.equal(L.monthIsFresh('2026-03', undefined, 50, now), false);
 });
 
@@ -246,4 +247,31 @@ test('budget bar parts', () => {
 test('mittens and mailers have a category', () => {
   assert.equal(L.categorize('Acme Knit Mittens'), 'Clothing & shoes');
   assert.equal(L.categorize('Kraft Bubble Mailers, 25 Pack'), 'Office & school');
+});
+
+test('finished months are skipped, but only from the old end of a scan', () => {
+  const O = 'https://www.amazon.com', at = (y, m, d) => new Date(y, m - 1, d).getTime();
+  const done = (from, to, entry) => { const c = {}; for (let m = from; m <= to; m = L.offsetMonth(m, 1)) c[L.monthKey(O, m)] = entry; return c; };
+  const skip = (c, orders = {}, start = '2025-12', target = '2026-12') => L.skipSettled(start, target, c, orders, O);
+  const full = { at: at(2026, 12, 23), total: 9, full: true };
+  assert.equal(skip(done('2025-12', '2026-12', full)), '2026-09');                      // Aug ended 114 days ago, Sep only 83
+  assert.equal(skip(done('2025-12', '2026-12', { ...full, full: undefined })), '2025-12'); // saved by an older version
+  assert.equal(skip({}), '2025-12');
+  const hole = done('2025-12', '2026-12', full); delete hole[L.monthKey(O, '2026-02')];
+  assert.equal(skip(hole), '2026-02');
+  assert.equal(skip(done('2025-12', '2026-12', full), {}, '2026-03', '2026-03'), '2026-03'); // a month asked for by itself
+  const open = { a: { date: '2026-08-05', amount: 20, returnStarted: true }, b: { date: '2026-01-05', amount: 20, returnStarted: true } };
+  assert.equal(skip(done('2025-12', '2026-12', full), open), '2026-08');                // January's return is too old to wait for
+  assert.equal(L.skipSettled('2025-12', '2026-12', done('2025-12', '2026-12', full), {}, 'https://www.amazon.ca'), '2025-12');
+});
+
+test('months that may be missing an unreadable order', () => {
+  const un = cards => { const r = L.unreadMonths(cards, '2026-03', '2026-08'); return [[...r.months].join(), r.count]; };
+  assert.deepEqual(un(['2026-08', '2026-05', '2026-02']), ['', 0]);
+  assert.deepEqual(un(['2026-08', null, null, '2026-08', '2026-02']), ['2026-08', 2]);
+  assert.deepEqual(un(['2026-07', null, '2026-05']), ['2026-05,2026-06,2026-07', 1]);
+  assert.deepEqual(un([null, '2026-07']), ['2026-07,2026-08', 1]);
+  assert.deepEqual(un(['2026-04', null]), ['2026-03,2026-04', 1]);
+  assert.deepEqual(un(['2026-10', null, '2026-09']), ['', 0]); // newer than the range
+  assert.deepEqual(un(['2026-02', null]), ['', 0]);            // older than the range
 });

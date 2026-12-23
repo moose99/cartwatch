@@ -359,12 +359,21 @@ globalThis.CartWatchViews = (() => {
     }
   }
 
+  async function readEverything() {
+    const { origin, completedMonths } = await getData();
+    const scanned = Object.keys(completedMonths).filter(k => k.startsWith(`${origin}|`)).map(k => k.slice(-7));
+    const startMonth = [...scanned, L.offsetMonth(thisMonth(), -12)].sort()[0];
+    $('settings-overlay').style.display = 'none';
+    requestScan({ startMonth, targetMonth: thisMonth(), force: true, all: true });
+  }
+
   // --- Setup ---
 
   function init(opts) {
     requestScan = opts.requestScan;
     initExport();
     initSettings();
+    $('reread-btn').addEventListener('click', readEverything);
     $('reminders-btn').addEventListener('click', async () => {
       await chrome.permissions.request({ permissions: ['notifications'] });
       renderHolds();
