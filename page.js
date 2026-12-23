@@ -38,12 +38,24 @@
     if (area === 'local' && Object.keys(changes).some(k => k in KEYS)) load();
   });
 
+  // When Chrome updates CartWatch, pages already open keep running the old copy, which
+  // can no longer save anything. Its buttons still have to work until the page is refreshed.
+  const connected = () => !!chrome.runtime?.id;
+
   function send(msg) {
     try { chrome.runtime.sendMessage(msg, () => void chrome.runtime.lastError); } catch (e) { /* extension was reloaded */ }
   }
 
   function updateHolds(fn) {
+    if (!connected()) return;
     chrome.storage.local.get({ holds: [] }, d => chrome.storage.local.set({ holds: fn(d.holds) }));
+  }
+
+  // How the strip looks and where it is.
+  function saveStrip(change) {
+    if (connected()) { chrome.storage.local.set(change); return; }
+    Object.assign(state, change);
+    renderStrip();
   }
 
   // --- Reading the page ---
@@ -263,7 +275,7 @@
         if (!moving) return;
         box.classList.remove('moving');
         // Let the click that follows a drag pass by before buttons work again.
-        setTimeout(() => { moving = false; chrome.storage.local.set({ stripPos: state.stripPos }); }, 0);
+        setTimeout(() => { moving = false; saveStrip({ stripPos: state.stripPos }); }, 0);
       };
       addEventListener('pointermove', onMove, true);
       addEventListener('pointerup', stop, true);
@@ -292,12 +304,12 @@
     const over = s && s.remaining < 0;
     if (state.stripMin) {
       showStrip(el('div', { class: 'strip min' },
-        el('button', { title: 'Show CartWatch budget. Drag to move.', onclick: () => chrome.storage.local.set({ stripMin: false }) },
+        el('button', { title: 'Show CartWatch budget. Drag to move.', onclick: () => saveStrip({ stripMin: false }) },
           logo(17), 'CartWatch', s && el('span', { class: over ? 'bad' : '' }, `${Math.round(s.pct)}%`))));
       return;
     }
 
-    const hide = el('button', { class: 'x', title: 'Make smaller', onclick: () => chrome.storage.local.set({ stripMin: true }) }, 'Hide');
+    const hide = el('button', { class: 'x', title: 'Make smaller', onclick: () => saveStrip({ stripMin: true }) }, 'Hide');
     const box = el('div', { class: 'strip', role: 'region', 'aria-label': 'CartWatch budget' },
       el('div', { class: 'top', title: 'Drag to move' }, logo(18), 'CartWatch', hide));
     if (s) {
@@ -473,8 +485,14 @@
 
   // The four waiting times, each with the date it ends.
   function dayButtons(onPick) {
-    return el('div', { class: 'days' }, ...HOLD_CHOICES.map(([n, label]) => el('button', { onclick: () => onPick(n, label) }, label,
+    const days = el('div', { class: 'days' }, ...HOLD_CHOICES.map(([n, label]) => el('button', { onclick: () => pick(n, label) }, label,
       el('span', {}, new Date(Date.now() + n * L.DAY).toLocaleDateString(L.LOCALE, { weekday: 'short', month: 'short', day: 'numeric' })))));
+    // A hold that cannot be saved must not look as if it was.
+    const pick = (n, label) => {
+      if (connected()) onPick(n, label);
+      else days.replaceWith(el('p', { class: 'note', role: 'alert' }, 'CartWatch was just updated. Refresh this page to put items on hold.'));
+    };
+    return days;
   }
 
   // Lets the user put cart items on hold. CartWatch never edits the cart itself, so
