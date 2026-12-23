@@ -42,4 +42,6 @@ A local copy has a purple icon and says "CartWatch <version> Dev" when you hover
 
 ## Tests
 
-`node --test tests/lib.test.js`
+`node --test tests/lib.test.js` checks the shared logic in a second or two.
+
+`tests/e2e` runs the whole extension in a browser against mock Amazon pages. See the README there.

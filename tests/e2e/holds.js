@@ -1,0 +1,74 @@
+const { chromium, EXT, OUT, tls } = require('./setup'),
+  fs = require('fs'),
+  assert = require('assert');
+(async () => {
+  fs.rmSync(OUT + '/profile-rm1', { recursive: true, force: true });
+  const E = EXT;
+  const c = await chromium.launchPersistentContext(OUT + '/profile-rm1', {
+    channel: 'chromium',
+    headless: true,
+    args: [
+      `--disable-extensions-except=${E}`,
+      `--load-extension=${E}`,
+      '--host-resolver-rules=MAP * ~NOTFOUND',
+      '--no-proxy-server',
+    ],
+  });
+  const sw = c.serviceWorkers()[0] || (await c.waitForEvent('serviceworker'));
+  const O = 'https://www.amazon.com',
+    h = (id, p) => ({
+      id,
+      asin: 'B0' + id,
+      title: id,
+      price: p,
+      symbol: '$',
+      origin: O,
+      url: O,
+      status: 'waiting',
+      addedAt: Date.now(),
+      dueAt: Date.now() + 9e8,
+      priceNow: null,
+      checkedAt: null,
+    });
+  await sw.evaluate(
+    async ([holds, O]) => {
+      beginScan = async () => {};
+      await chrome.storage.local.set({
+        holds,
+        amazonOrigin: O,
+        orders: {
+          a: { id: 'a', date: '2026-01-05', amount: 10, origin: O, productNames: ['Acme Tea'], shipTo: 'Pat' },
+          b: { id: 'b', date: '2026-06-05', amount: 12, origin: O, productNames: ['Acme Tea'], shipTo: 'Pat' },
+        },
+      });
+    },
+    [[h('one', 5), h('two', 7)], O],
+  );
+  const p = await c.newPage(),
+    errs = [];
+  p.on('pageerror', e => errs.push(e.message));
+  await p.goto(`chrome-extension://${sw.url().split('/')[2]}/popup.html`);
+  const link = await p.getAttribute('#review-link', 'href');
+  assert(link.includes('limngcimckbjlplebehebajacgepcaca') && link.endsWith('/reviews'));
+  assert.equal(link, await p.getAttribute('#more-menu a:last-child', 'href'));
+  console.log('ok review link', link);
+  await p.click('[data-tab=holds]');
+  await p.locator('.hold', { hasText: 'one' }).getByText('Remove').click();
+  await p.waitForTimeout(300);
+  const left = (await sw.evaluate(() => chrome.storage.local.get('holds'))).holds;
+  assert.deepEqual(
+    left.map(x => x.id),
+    ['two'],
+  );
+  assert((await p.innerText('#holds-summary')).startsWith('Items you skip'));
+  console.log('ok Remove takes it off without counting it as skipped');
+  await p.click('[data-tab=prices]');
+  await p.waitForTimeout(200);
+  assert(await p.locator('#prices-people-btn').isHidden());
+  console.log('ok one buyer: no people filter;', await p.getAttribute('.price-chart', 'aria-label'));
+  console.log('errors', errs);
+  await c.close();
+})().catch(e => {
+  console.error(e);
+  process.exit(1);
+});

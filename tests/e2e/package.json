@@ -1,0 +1,11 @@
+{
+  "name": "cartwatch-e2e",
+  "private": true,
+  "scripts": {
+    "setup": "playwright install chromium",
+    "test": "node all.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.40.0"
+  }
+}
