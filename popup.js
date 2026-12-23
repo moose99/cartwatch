@@ -427,9 +427,10 @@
   }
 
   function doClearData() {
-    chrome.storage.local.clear(() => {
-      if (chrome.runtime.lastError) {
-        console.error('[CartWatch] clear failed:', chrome.runtime.lastError.message);
+    // The background does it, because it has to stop a running scan first.
+    chrome.runtime.sendMessage({ type: 'clearData' }, resp => {
+      if (chrome.runtime.lastError || !resp?.ok) {
+        showAlert("Couldn't clear your data. Close this window, open it again and try once more.");
         return;
       }
       allOrders = storedOrders = {};
