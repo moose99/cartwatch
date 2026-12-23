@@ -35,8 +35,6 @@
   $('budget-edit').append(icon('pencil', 14));
   $('budget-edit').lastChild.classList.add('icon-thin');
 
-  const STORE_URL = `https://chromewebstore.google.com/detail/${chrome.runtime.id}`;
-  $('review-link').href = `${STORE_URL}/reviews`;
   $('help-version').textContent = chrome.runtime.getManifest().version;
 
   UI.wireMenu($('people-btn'), $('people-menu'));
@@ -224,21 +222,17 @@
   }
 
   function renderFilters(monthOrders, shown, people, payments) {
-    chipLabel($('people-btn'), UI.peopleLabel(people, excludedPeople), excludedPeople.size > 0);
+    UI.chipLabel($('people-btn'), UI.peopleLabel(people, excludedPeople), excludedPeople.size > 0);
     $('people-btn').parentElement.hidden = people.size < 2;
     UI.fillChecks($('people-menu'), people, excludedPeople, 'Everyone', render);
 
     const n = monthOrders.length;
-    chipLabel($('show-btn'), shown.length === n ? `All ${n} ${n === 1 ? 'order' : 'orders'}` : `${shown.length} of ${n} orders`,
+    UI.chipLabel($('show-btn'), shown.length === n ? `All ${n} ${n === 1 ? 'order' : 'orders'}` : `${shown.length} of ${n} orders`,
       shown.length < n && (hideCancelled || hideRefunded || excludedPayments.size > 0));
     $('payment-checks').hidden = payments.size === 0;
     UI.fillChecks($('payment-checks'), payments, excludedPayments, 'All payment methods', render);
   }
 
-  function chipLabel(btn, text, on) {
-    btn.replaceChildren(el('span', { class: 'label' }, text), icon('down', 12));
-    btn.classList.toggle('on', !!on);
-  }
 
   function renderOrdersList(shown, spent) {
     const list = $('orders-list');
@@ -465,7 +459,7 @@
     const inRange = Object.values(allOrders).filter(o => months.includes(o.date?.slice(0, 7)));
     const people = new Set(inRange.map(o => o.shipTo).filter(Boolean));
     for (const n of excludedTrendsPeople) if (!people.has(n)) excludedTrendsPeople.delete(n);
-    chipLabel($('trends-people-btn'), UI.peopleLabel(people, excludedTrendsPeople), false);
+    UI.chipLabel($('trends-people-btn'), UI.peopleLabel(people, excludedTrendsPeople), false);
     $('trends-people-btn').parentElement.style.visibility = people.size < 2 ? 'hidden' : '';
     UI.fillChecks($('trends-people-menu'), people, excludedTrendsPeople, 'Everyone', renderTrends);
 

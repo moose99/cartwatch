@@ -179,9 +179,11 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
         count: buys.length,
         first: { date: first.date, amount: first.amount },
         last: { date: last.date, amount: last.amount },
+        buys: buys.map(o => ({ date: o.date, amount: o.amount })),
         changePct: (ratio - 1) * 100,
-        // A clean 2x, 3x... jump is more likely a different quantity than a price rise.
-        quantityChanged: multiple > 1.9 && Math.abs(multiple - Math.round(multiple)) < 0.05,
+        // About 2x, 3x... is more likely a different quantity than a price rise. Allows
+        // for a small price change on top, such as two for $8.00 after one for $3.87.
+        quantityChanged: multiple > 1.8 && Math.abs(multiple / Math.round(multiple) - 1) < 0.08,
       });
     }
     return items.sort((a, b) => (a.quantityChanged - b.quantityChanged) || (b.changePct - a.changePct));
@@ -213,12 +215,9 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return { regular: items.filter(i => !odd(i)), setAside: items.filter(odd) };
   }
 
-  // Which way prices are moving overall: 'up', 'down', 'steady' or 'none'.
-  function priceDirection(items) {
-    if (!items.length) return 'none';
-    const moved = items.filter(i => !i.quantityChanged && Math.abs(i.changePct) >= 1);
-    const up = moved.filter(i => i.changePct > 0).length, down = moved.length - up;
-    return up > down ? 'up' : down > up ? 'down' : 'steady';
+  // Worth showing: at least 2% and ten cents (or pence, or paise) up or down.
+  function priceMoved(i) {
+    return i.quantityChanged || (Math.abs(i.changePct) >= 2 && Math.abs(i.last.amount - i.first.amount) >= 0.095);
   }
 
   // --- Categories ---
@@ -473,7 +472,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     monthKey, monthIsFresh, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
-    categorize, splitUnlikely, priceDirection, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
+    categorize, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();
 

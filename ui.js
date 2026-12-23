@@ -143,6 +143,11 @@ globalThis.CartWatchUI = (() => {
     if (focused !== null) [...container.querySelectorAll('input')].find(i => i.dataset.name === focused)?.focus();
   }
 
+  function chipLabel(btn, text, on) {
+    btn.replaceChildren(el('span', { class: 'label' }, text), icon('down', 12));
+    btn.classList.toggle('on', !!on);
+  }
+
   // "Everyone", one name, or "2 of 3 people"
   function peopleLabel(names, excluded) {
     const shown = [...names].filter(n => !excluded.has(n));
@@ -155,5 +160,5 @@ globalThis.CartWatchUI = (() => {
     document.querySelectorAll('[data-icon]').forEach(n => n.prepend(icon(n.dataset.icon, Number(n.dataset.size) || 18)));
   }
 
-  return { el, icon, categoryTile, budgetBar, wireMenu, closeMenu, fillChecks, peopleLabel, placeIcons };
+  return { el, icon, categoryTile, budgetBar, wireMenu, closeMenu, fillChecks, chipLabel, peopleLabel, placeIcons };
 })();

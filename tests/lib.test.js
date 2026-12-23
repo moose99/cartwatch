@@ -216,11 +216,16 @@ test('unlikely price jumps and gift card reloads are set aside', () => {
 });
 
 test('price direction follows most items', () => {
-  const i = (changePct, quantityChanged = false) => ({ changePct, quantityChanged });
-  assert.equal(L.priceDirection([i(20), i(5), i(-3)]), 'up');
-  assert.equal(L.priceDirection([i(-20), i(0)]), 'down');
-  assert.equal(L.priceDirection([i(0), i(100, true)]), 'steady');
-  assert.equal(L.priceDirection([]), 'none');
+  const pair = (a, b) => L.repeatItems(Object.fromEntries([[a, '2026-01-05'], [b, '2026-06-05']].map(([amount, date], n) =>
+    [n, { id: String(n), date, amount, productNames: ['Acme Tea'] }])))[0];
+  assert.equal(L.priceMoved(pair(5.19, 5.19)), false);
+  assert.equal(L.priceMoved(pair(6.53, 6.52)), false);
+  assert.equal(L.priceMoved(pair(1, 1.05)), false);   // 5%, but only five cents
+  assert.equal(L.priceMoved(pair(300, 303)), false);  // $3, but only 1%
+  assert.equal(L.priceMoved(pair(10, 9)), true);
+  assert.deepEqual(pair(10, 9).buys, [{ date: '2026-01-05', amount: 10 }, { date: '2026-06-05', amount: 9 }]);
+  assert.equal(pair(3.87, 8).quantityChanged, true);  // two of them, a little dearer
+  assert.equal(pair(12.76, 21.84).quantityChanged, false);
 });
 
 test('decision dates read naturally', () => {

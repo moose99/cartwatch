@@ -118,19 +118,32 @@
         <a id="returns-link" class="btn btn-white" target="_blank" rel="noopener" href="#" data-icon="open" data-size="15">Open Amazon returns</a>
       </div>
     </header>
+    <div class="toolbar" hidden>
+      <div class="menu-wrap">
+        <button id="returns-people-btn" class="chip"></button>
+        <div id="returns-people-menu" class="menu" hidden></div>
+      </div>
+    </div>
     <div id="returns-list" class="scroll"></div>
   </main>
 
   <!-- Prices -->
   <main id="tab-prices" class="tab-content" style="display:none">
     <header class="head">
-      <h1 id="prices-headline" class="headline headline-m"></h1>
-      <p class="sub">Things you buy again and again, then and now.</p>
+      <div class="head-row">
+        <h1 class="headline headline-m">Price check</h1>
+        <button id="prices-scan" class="pill">Scan 12 months</button>
+      </div>
+      <p class="sub">Items you frequently purchase.</p>
       <label class="search" data-icon="search" data-size="16">
         <input type="search" id="prices-search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
       </label>
     </header>
-    <div class="toolbar">
+    <div class="toolbar toolbar-wrap">
+      <div class="menu-wrap">
+        <button id="prices-people-btn" class="chip"></button>
+        <div id="prices-people-menu" class="menu" hidden></div>
+      </div>
       <label class="chip chip-select">
         <select id="prices-sort" aria-label="Sort by">
           <option value="increase">Biggest increase</option>
@@ -138,7 +151,6 @@
         </select>
       </label>
       <button id="prices-subs" class="chip" aria-pressed="false">Subscribe &amp; Save</button>
-      <button id="prices-scan" class="text-btn toolbar-end">Scan 12 months</button>
     </div>
     <div class="scroll">
       <div id="prices-aside" class="aside" hidden>
@@ -146,6 +158,7 @@
         <button id="prices-review" class="btn btn-line btn-s"></button>
       </div>
       <ul id="prices-list" class="plain"></ul>
+      <p id="prices-hidden" class="list-foot" hidden></p>
       <p class="list-foot">Compares order totals, tax included. <a id="subs-link" target="_blank" rel="noopener" href="#">Open Subscribe &amp; Save</a></p>
     </div>
   </main>
@@ -255,7 +268,7 @@
         <h3>Returns, prices and export</h3>
         <ol>
           <li><strong>Returns</strong> lists returns still waiting for a refund.</li>
-          <li><strong>Prices</strong> shows items you buy repeatedly, including Subscribe &amp; Save, and how much more you pay now. Jumps that look too big to be real are set aside for you to review.</li>
+          <li><strong>Prices</strong> shows items you buy repeatedly, including Subscribe &amp; Save, with a small graph of what you paid each time. Items whose price barely changed are left out. Jumps that look too big to be real are set aside for you to review.</li>
           <li><strong>Export orders</strong>, in the menu at the bottom right, saves or copies your orders for a spreadsheet or your tax records.</li>
         </ol>
 
@@ -266,7 +279,7 @@
 
         <div class="help-cta">
           <p>Enjoying CartWatch? A review on the Chrome Web Store helps others find it.</p>
-          <a id="review-link" href="#" target="_blank" class="btn btn-line">Leave a review</a>
+          <a id="review-link" href="https://chromewebstore.google.com/detail/cartwatch/limngcimckbjlplebehebajacgepcaca/reviews" target="_blank" rel="noopener" class="btn btn-line">Leave a review</a>
         </div>
 
         <div class="help-cta">

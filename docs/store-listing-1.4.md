@@ -28,7 +28,7 @@ KNOW WHERE YOUR MONEY GOES
 
 CATCH THINGS THAT COST YOU
 • Returns still waiting for a refund
-• Items you buy repeatedly, including Subscribe & Save, and how much the price went up
+• Items you buy repeatedly, including Subscribe & Save, with a small graph of what you paid each time
 
 EXPORT YOUR ORDERS
 • Download a CSV or copy straight into a spreadsheet, for your budget or your records
