@@ -21,7 +21,7 @@
 
   // --- Storage ---
 
-  const KEYS = { orders: {}, budget: 0, amazonOrigin: null, settings: {}, holds: [], stripMin: false };
+  const KEYS = { orders: {}, budget: 0, amazonOrigin: null, settings: {}, holds: [], stripMin: false, stripPos: null };
 
   function load() {
     chrome.storage.local.get(KEYS, d => {
@@ -149,21 +149,22 @@
     .main { width: 100%; border-radius: 10px; background: var(--accent); color: var(--text); font-weight: 600; }
     .main:hover { background: #F7A51C; }
 
-    .strip { position: fixed; left: 20px; bottom: 20px; z-index: 2147483000; width: 320px; max-width: calc(100vw - 40px); padding: 14px 16px 16px; border-radius: 16px; background: var(--brand); color: #fff; box-shadow: 0 10px 30px rgba(12, 42, 37, .35); }
-    .strip.min { width: auto; padding: 0; border-radius: 22px; }
-    .strip.min button { display: flex; align-items: center; gap: 8px; padding: 9px 16px 9px 11px; border-radius: 22px; font-weight: 600; }
+    .strip { position: fixed; z-index: 2147483000; width: 256px; max-width: calc(100vw - 16px); padding: 9px 12px 12px; border-radius: 13px; background: var(--brand); color: #fff; font-size: 12px; box-shadow: 0 8px 24px rgba(12, 42, 37, .32); touch-action: none; user-select: none; }
+    .strip.moving, .strip.moving * { cursor: grabbing; }
+    .strip.min { width: auto; padding: 0; border-radius: 18px; }
+    .strip.min button { display: flex; align-items: center; gap: 6px; padding: 6px 12px 6px 8px; border-radius: 18px; font-weight: 600; }
     .strip.min .bad { color: var(--over-on-brand); }
-    .top { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-    .x { margin-left: auto; height: 28px; padding: 0 4px; border-radius: 6px; font-weight: 400; color: var(--muted-on-brand); }
+    .top { display: flex; align-items: center; gap: 7px; font-weight: 600; cursor: grab; }
+    .x { margin-left: auto; height: 24px; padding: 0 4px; border-radius: 6px; font-weight: 400; color: var(--muted-on-brand); }
     .x:hover { color: #fff; text-decoration: underline; }
-    .sum { margin-top: 8px; font-size: 29px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; }
+    .sum { margin-top: 4px; font-size: 23px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; }
     .sum.over { color: var(--over-on-brand); }
-    .of { margin: 3px 0 11px; color: var(--muted-on-brand); }
-    .strip .bar { height: 12px; border-radius: 6px; }
-    .prod { margin-top: 14px; padding: 12px; border-radius: 12px; background: var(--brand-2); }
+    .of { margin: 2px 0 8px; color: var(--muted-on-brand); }
+    .strip .bar { height: 9px; border-radius: 5px; }
+    .prod { margin-top: 10px; padding: 8px; border-radius: 10px; background: var(--brand-2); }
     .prod .up { color: var(--over-on-brand); } .prod .down { color: #A9E5C3; }
-    .prod .hold { height: 40px; font-size: 14px; }
-    .prod div + .hold { margin-top: 10px; }
+    .prod .hold { height: 32px; border-radius: 8px; font-size: 13px; }
+    .prod div + .hold { margin-top: 8px; }
 
     .back { position: fixed; inset: 0; z-index: 2147483600; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(12, 30, 26, .62); font-size: 14px; }
     .dlg { display: flex; flex-direction: column; width: 500px; max-width: 100%; max-height: 100%; border-radius: 20px; overflow: hidden; background: #fff; box-shadow: 0 24px 70px rgba(6, 22, 18, .5); }
@@ -223,7 +224,64 @@
 
   // --- Budget strip ---
 
+  // --- Moving the strip ---
+
+  // The place is kept as a distance from the two nearest edges, so it stays in its
+  // corner when the window changes size or the strip is made smaller.
+  let moving = false;
+
+  function placeStrip(box) {
+    const { x, dx, y, dy } = state.stripPos || { x: 'left', dx: 16, y: 'bottom', dy: 16 };
+    const keep = (d, size, room) => `${Math.max(8, Math.min(d, room - size - 8))}px`;
+    box.style.left = box.style.right = box.style.top = box.style.bottom = 'auto';
+    box.style[x] = keep(dx, box.offsetWidth, document.documentElement.clientWidth);
+    box.style[y] = keep(dy, box.offsetHeight, innerHeight);
+  }
+
+  // Dragging works from anywhere on the strip, buttons included. A press that barely
+  // moves is still a click.
+  function letDrag(box) {
+    box.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      const r = box.getBoundingClientRect(), grabX = e.clientX - r.left, grabY = e.clientY - r.top;
+      const onMove = m => {
+        if (!moving && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 5) return;
+        moving = true;
+        box.classList.add('moving');
+        const w = document.documentElement.clientWidth;
+        const left = m.clientX - grabX, top = m.clientY - grabY, right = w - left - r.width, bottom = innerHeight - top - r.height;
+        state.stripPos = {
+          x: left <= right ? 'left' : 'right', dx: Math.max(8, Math.min(left, right)),
+          y: top <= bottom ? 'top' : 'bottom', dy: Math.max(8, Math.min(top, bottom)),
+        };
+        placeStrip(box);
+      };
+      const stop = () => {
+        removeEventListener('pointermove', onMove, true);
+        removeEventListener('pointerup', stop, true);
+        removeEventListener('pointercancel', stop, true);
+        if (!moving) return;
+        box.classList.remove('moving');
+        // Let the click that follows a drag pass by before buttons work again.
+        setTimeout(() => { moving = false; chrome.storage.local.set({ stripPos: state.stripPos }); }, 0);
+      };
+      addEventListener('pointermove', onMove, true);
+      addEventListener('pointerup', stop, true);
+      addEventListener('pointercancel', stop, true);
+    });
+    box.addEventListener('click', e => { if (moving) { e.preventDefault(); e.stopPropagation(); } }, true);
+  }
+
+  function showStrip(box) {
+    ensureRoot().append(box);
+    placeStrip(box);
+    letDrag(box);
+  }
+
+  addEventListener('resize', () => { const box = root?.querySelector('.strip'); if (box && state) placeStrip(box); });
+
   function renderStrip() {
+    if (moving) return;
     root?.querySelector('.strip')?.remove();
     if (!state?.settings.strip) return;
     const s = state.summary;
@@ -233,15 +291,15 @@
 
     const over = s && s.remaining < 0;
     if (state.stripMin) {
-      ensureRoot().append(el('div', { class: 'strip min' },
-        el('button', { title: 'Show CartWatch budget', onclick: () => chrome.storage.local.set({ stripMin: false }) },
-          logo(20), 'CartWatch', s && el('span', { class: over ? 'bad' : '' }, `${Math.round(s.pct)}%`))));
+      showStrip(el('div', { class: 'strip min' },
+        el('button', { title: 'Show CartWatch budget. Drag to move.', onclick: () => chrome.storage.local.set({ stripMin: false }) },
+          logo(17), 'CartWatch', s && el('span', { class: over ? 'bad' : '' }, `${Math.round(s.pct)}%`))));
       return;
     }
 
     const hide = el('button', { class: 'x', title: 'Make smaller', onclick: () => chrome.storage.local.set({ stripMin: true }) }, 'Hide');
     const box = el('div', { class: 'strip', role: 'region', 'aria-label': 'CartWatch budget' },
-      el('div', { class: 'top' }, logo(22), 'CartWatch', hide));
+      el('div', { class: 'top', title: 'Drag to move' }, logo(18), 'CartWatch', hide));
     if (s) {
       box.append(
         el('div', { class: 'sum' + (over ? ' over' : '') }, `${money(s.remaining)} ${over ? 'over' : 'left'}`),
@@ -249,7 +307,7 @@
         budgetBar(L.budgetParts(s.spent, s.budget), `Spending is ${Math.round(s.pct)}% of the budget`));
     }
     if (product) box.append(productPanel(product));
-    ensureRoot().append(box);
+    showStrip(box);
   }
 
   const budgetText = s => (Number.isInteger(s.budget) ? L.fmtWhole(symbol, s.budget) : money(s.budget));
