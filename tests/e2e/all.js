@@ -9,7 +9,7 @@ for (const f of files) {
   const r = spawnSync(process.execPath, [path.join(__dirname, f)], { encoding: 'utf8', timeout: 10 * 60 * 1000 });
   const out = `${r.stdout}${r.stderr}`;
   const bad =
-    r.status !== 0 || /^FAIL/m.test(out) || /^(problems|errors|page errors): (?!none)/m.test(out) || /errors \[ ?['"]/.test(out);
+    r.status !== 0 || /^FAIL/m.test(out) || /\b(problems|errors): (?!none)/.test(out) || /\berrors \[(?!\])/.test(out);
   console.log(`${bad ? 'FAIL' : 'ok  '} ${f}`);
   if (bad) {
     failed++;
