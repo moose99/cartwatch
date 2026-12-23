@@ -323,7 +323,8 @@
     $('scan-btn').style.setProperty('--done', `${p ? p.pct : 0}%`);
 
     const lines = (a, b) => $('last-scan').replaceChildren(el('span', {}, a), ...(b ? [el('span', {}, b)] : []));
-    const note = !scanning && status && (status.error || status.info);
+    const note = scanning ? status.recheck && 'Reading your older months again to correct refunds. This happens once, after the update to 2.0.'
+      : status && (status.error || status.info);
     $('scan-progress').textContent = note || '';
     $('scan-progress').style.display = note ? '' : 'none';
 

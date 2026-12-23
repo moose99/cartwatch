@@ -250,6 +250,7 @@ const runningStatus = () => ({
   startedAt: scanState.startedAt,
   targetMonth: scanState.overallTargetMonth,
   startMonth: scanState.overallStartMonth,
+  recheck: scanState.recheck,
   currentScanMonth: scanState.currentScanMonth,
   progress: L.scanProgress({
     start: scanState.overallStartMonth, target: scanState.overallTargetMonth,
@@ -349,8 +350,20 @@ async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all 
     retriesLeft: 3,            // reloads that may fail to help before giving up on them
     shortPagesOk: false,       // true once a page is known to list fewer orders than expected
     didWork: false, // true once any segment actually scans (not just quick-exits)
+    recheck: false,            // true when this scan also corrects the months read by 1.3.3
     tabId: null,
   };
+
+  // The first scan after updating from 1.3.3 covers every month that has saved orders.
+  const { recheck } = await chrome.storage.local.get({ recheck: null });
+  if (scanState !== scan) return;
+  if (recheck?.origin === baseUrl) {
+    const current = L.ymd(new Date()).slice(0, 7);
+    scan.recheck = true;
+    if (recheck.from < startMonth) startMonth = recheck.from;
+    if (current > targetMonth) targetMonth = current;
+    Object.assign(scan, { requestedStart: startMonth, overallStartMonth: startMonth, overallTargetMonth: targetMonth });
+  }
 
   if (!all) {
     const d = await chrome.storage.local.get({ completedMonths: {}, orders: {} });
@@ -749,6 +762,7 @@ async function finishScan() {
     storageUpdate.scanStatus = finalStatus;
   }
   const { baseUrl } = scanState;
+  if (scan.recheck) storageUpdate.recheck = null; // done; a scan that was cut short tries again next time
   await chrome.storage.local.set(storageUpdate);
   if (scanState !== scan) return;
   scanState = null;
@@ -850,17 +864,21 @@ async function checkHoldPrice(id) {
 }
 
 // 2.0 fixed how dates, refunds and some totals are read. Forget which months were
-// finished so they are read again; saved orders stay and are corrected in place.
+// finished; saved orders stay, and the next scan reads their months again (recheck)
+// and corrects them in place.
 // Orders saved before 2.0 also get the site they came from.
-chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+async function afterUpdate(previousVersion) {
   const [major, minor] = (previousVersion || '').split('.').map(Number);
-  if (reason === 'update' && major === 1 && minor < 4) {
-    chrome.storage.local.remove(['completedMonths', 'yearTotals']);
-    chrome.storage.local.get({ orders: {}, amazonOrigin: BASE_URL }, ({ orders, amazonOrigin }) => {
-      for (const o of Object.values(orders)) o.origin ||= amazonOrigin || BASE_URL;
-      chrome.storage.local.set({ orders });
-    });
-  }
+  if (major !== 1 || minor >= 4) return;
+  await chrome.storage.local.remove(['completedMonths', 'yearTotals']);
+  const { orders, amazonOrigin } = await chrome.storage.local.get({ orders: {}, amazonOrigin: BASE_URL });
+  const origin = amazonOrigin || BASE_URL;
+  for (const o of Object.values(orders)) o.origin ||= origin;
+  const oldest = Object.values(orders).map(o => o.date?.slice(0, 7)).filter(Boolean).sort()[0];
+  await chrome.storage.local.set({ orders, ...(oldest && { recheck: { origin, from: oldest } }) });
+}
+chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+  if (reason === 'update') afterUpdate(previousVersion).catch(console.error);
   checkHolds().catch(console.error);
 });
 
