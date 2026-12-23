@@ -1,5 +1,6 @@
 const { chromium, EXT, OUT, tls } = require('./setup'),
-  fs = require('fs');
+  fs = require('fs'),
+  assert = require('assert');
 const E = EXT;
 fs.mkdirSync(OUT, { recursive: true });
 const now = new Date(),
@@ -35,6 +36,7 @@ add(iso(0, 8), 27.08, ['Acme Body Wash, 32 oz', 'Acme Bar Soap', 'USB-C Cable'])
 add(iso(0, 8), 32.86, 'Acme Wet Dog Food');
 add(iso(0, 6), 9.99, 'Acme Reading Glasses', { refundedAmount: 9.99, refundComplete: true });
 add(iso(0, 5), 42.5, 'Acme Yoga Mat', { returnStarted: true });
+add(iso(0, 6), 12.5, 'Acme Phone Stand', { refundedAmount: 12.5, refundComplete: true, refundToBalance: 12.5 });
 add(iso(0, 4), 30, 'Mystery Gadget', { cancelled: true, refundedAmount: 30 });
 add(iso(0, 3), 80, ['Wool Socks', 'Big TV Stand'], { refundUnknown: true });
 add(iso(0, 3), 60, 'Desk Lamp', { refundedAmount: 25 });
@@ -218,6 +220,17 @@ for (let m = 0; m <= 10; m++) cm['https://www.amazon.com|' + iso(m, 1).slice(0, 
   await p.keyboard.press('Escape');
   await p.click('#people-btn');
   await p.click('.menu-check-all');
+  await p.keyboard.press('Escape');
+  // Refunds to the card are hidden; refunds to the Amazon balance still count, so they stay.
+  await p.click('#show-btn');
+  const listedNow = () => p.locator('#orders-list').innerText();
+  assert((await listedNow()).includes('Acme Reading Glasses'), 'refund to card is listed at first');
+  await p.check('#hide-refunded');
+  await shot('11-show-refunded');
+  const listed = await listedNow();
+  assert(!listed.includes('Acme Reading Glasses'), 'refund to card is hidden');
+  assert(listed.includes('Acme Phone Stand'), 'refund to balance stays');
+  await p.uncheck('#hide-refunded');
   await p.keyboard.press('Escape');
   await p.evaluate(() => (document.querySelector('#orders-list').scrollTop = 330));
   await p.click('.expand-btn >> nth=0');
