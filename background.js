@@ -46,7 +46,7 @@ function markDevCopy() {
     c.scale(size / 16, size / 16);
     c.fillStyle = '#9333ea';
     c.beginPath(); c.roundRect(0, 0, 16, 16, 3); c.fill();
-    c.fillStyle = '#ff9900';
+    c.fillStyle = '#ffb02e';
     c.fillRect(7, 8, 6, 2);
     c.strokeStyle = c.fillStyle = '#fff';
     c.lineWidth = 1.5;

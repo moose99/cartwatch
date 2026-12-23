@@ -1,26 +1,22 @@
-// Popup script: reads stored orders and budget from chrome.storage.local and renders the UI.
+// The CartWatch window: Orders and Trends tabs, budget, scanning and the footer.
+// views.js draws the other tabs. ui.js has the shared parts.
 
 (function () {
-  const ORIGIN_META = {
-    'https://www.amazon.com':    { symbol: '$',  label: 'USD' },
-    'https://www.amazon.co.uk':  { symbol: '£',  label: 'GBP' },
-    'https://www.amazon.ca':     { symbol: '$',  label: 'CAD' },
-    'https://www.amazon.com.au': { symbol: '$',  label: 'AUD' },
-    'https://www.amazon.in':     { symbol: '₹',  label: 'INR' },
-  };
-  const SUPPORTED_ORIGINS = Object.keys(ORIGIN_META);
+  const L = globalThis.CartWatchLib;
+  const UI = globalThis.CartWatchUI;
+  const { el, icon } = UI;
+  const $ = id => document.getElementById(id);
+  const SUPPORTED_ORIGINS = Object.keys(L.ORIGINS);
 
   let viewMonth = currentYearMonth();
-  const L = globalThis.CartWatchLib;
   let site = SUPPORTED_ORIGINS[0]; // the Amazon site in use
   let storedOrders = {};           // every saved order, from any Amazon site
   let allOrders = {};              // only the ones from the site in use
+  let completedMonths = {};
   let budget = 0;
   let currencySymbol = '$';
-  let excludedAddresses = new Set(); // ship-to names the user has unchecked
-  let excludedPayments = new Set();  // payment methods the user has unchecked
-  let sortBy = 'date';           // 'date' | 'amount'
-  let sortDir = -1;              // -1 = descending, 1 = ascending
+  const excludedPeople = new Set();   // ship-to names the user has unticked
+  const excludedPayments = new Set(); // payment methods the user has unticked
   let hideCancelled = false;
   let hideRefunded = false;
   let lastAlertedAt = 0; // errorAt timestamp of the last alert we showed
@@ -28,82 +24,66 @@
 
   let activeTab = 'orders';  // 'orders' | 'trends' | 'holds' | 'returns' | 'prices'
   let trendsRange = 3;       // number of completed months to show
-  const excludedTrendsAddresses = new Set(); // recipients unchecked in the Trends filter
+  const excludedTrendsPeople = new Set();
   let trendsSortBy = 'month'; // 'month' | 'orders' | 'total'
   let trendsSortDir = -1;     // -1 = descending, 1 = ascending
   const TRENDS_COL_LABELS = { month: 'Month', orders: 'Orders', total: 'Total' };
 
   // --- Init ---
 
-  // Help modal
-  const EXTENSION_ID = chrome.runtime.id;
-  const STORE_URL = `https://chromewebstore.google.com/detail/${EXTENSION_ID}`;
-  document.getElementById('review-link').href = `${STORE_URL}/reviews`;
-  document.getElementById('help-version').textContent = chrome.runtime.getManifest().version;
-  document.getElementById('help-btn').addEventListener('click', () => {
-    document.getElementById('help-overlay').style.display = 'flex';
+  UI.placeIcons();
+  $('budget-edit').append(icon('pencil', 14));
+  $('budget-edit').lastChild.classList.add('icon-thin');
+
+  const STORE_URL = `https://chromewebstore.google.com/detail/${chrome.runtime.id}`;
+  $('review-link').href = `${STORE_URL}/reviews`;
+  $('help-version').textContent = chrome.runtime.getManifest().version;
+
+  UI.wireMenu($('people-btn'), $('people-menu'));
+  UI.wireMenu($('show-btn'), $('show-menu'));
+  UI.wireMenu($('trends-people-btn'), $('trends-people-menu'));
+  UI.wireMenu($('more-btn'), $('more-menu'));
+  $('more-menu').addEventListener('click', () => UI.closeMenu());
+
+  // Settings, Export and Help close with their own button, Escape or a click outside.
+  document.querySelectorAll('.overlay, .screen').forEach(o => {
+    if (o.id === 'confirm-overlay') return;
+    const close = () => { o.style.display = 'none'; };
+    o.querySelector('.overlay-close').addEventListener('click', close);
+    o.addEventListener('click', e => { if (e.target === o) close(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && $('confirm-overlay').style.display === 'none') close();
+    });
   });
-  document.getElementById('help-close').addEventListener('click', () => {
-    document.getElementById('help-overlay').style.display = 'none';
+  $('help-btn').addEventListener('click', () => { $('help-overlay').style.display = 'flex'; });
+
+  $('scan-btn').addEventListener('click', () => startScan({ force: true }));
+  $('clear-btn').addEventListener('click', clearData);
+  $('play-game-btn').addEventListener('click', () => { chrome.runtime.sendMessage({ type: 'openGame' }); });
+  $('prev-month').addEventListener('click', () => { viewMonth = L.offsetMonth(viewMonth, -1); render(); });
+  $('next-month').addEventListener('click', () => { viewMonth = L.offsetMonth(viewMonth, +1); render(); });
+  $('hide-cancelled').addEventListener('change', e => { hideCancelled = e.target.checked; render(); });
+  $('hide-refunded').addEventListener('change', e => { hideRefunded = e.target.checked; render(); });
+  $('orders-sort').addEventListener('change', render);
+
+  // The budget button turns into a number box while it is being changed.
+  const budgetInput = $('budget-input');
+  const editBudget = on => {
+    $('budget-edit').hidden = on;
+    $('budget-form').hidden = !on;
+    if (on) { budgetInput.value = budget || ''; budgetInput.focus(); budgetInput.select(); }
+  };
+  $('budget-edit').addEventListener('click', () => editBudget(true));
+  budgetInput.addEventListener('change', () => {
+    budget = Math.max(0, parseFloat(budgetInput.value) || 0);
+    safeSet({ budget });
   });
-  document.getElementById('help-overlay').addEventListener('click', e => {
-    if (e.target === document.getElementById('help-overlay'))
-      document.getElementById('help-overlay').style.display = 'none';
+  budgetInput.addEventListener('blur', () => { editBudget(false); render(); });
+  budgetInput.addEventListener('keydown', e => {
+    if (e.key === 'Escape') budgetInput.value = budget || '';
+    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); budgetInput.blur(); $('budget-edit').focus(); }
   });
 
-  document.getElementById('scan-btn').addEventListener('click', () => startScan({ force: true }));
-  document.getElementById('clear-btn').addEventListener('click', clearData);
-  document.getElementById('play-game-btn').addEventListener('click', () => {
-    chrome.runtime.sendMessage({ type: 'openGame' });
-  });
-  document.getElementById('prev-month').addEventListener('click', () => { viewMonth = offsetMonth(viewMonth, -1); render(); });
-  document.getElementById('next-month').addEventListener('click', () => { viewMonth = offsetMonth(viewMonth, +1); render(); });
-  document.getElementById('budget-input').addEventListener('change', onBudgetChange);
-  document.getElementById('budget-input').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
-  document.getElementById('hide-cancelled').addEventListener('change', e => { hideCancelled = e.target.checked; render(); });
-  document.getElementById('hide-refunded').addEventListener('change', e => { hideRefunded = e.target.checked; render(); });
-  // Resize handle between filter panel and orders list
-  document.getElementById('filter-resize-handle').addEventListener('mousedown', e => {
-    e.preventDefault();
-    const filterRow = document.getElementById('filter-row');
-    const startY = e.clientY;
-    const startH = filterRow.getBoundingClientRect().height;
-    document.getElementById('filter-resize-handle').classList.add('dragging');
-    function onMove(ev) {
-      const newH = Math.max(50, Math.min(500, startH + (ev.clientY - startY)));
-      filterRow.style.height = newH + 'px';
-    }
-    function onUp() {
-      document.getElementById('filter-resize-handle').classList.remove('dragging');
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-    }
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-  });
-
-  // Resize handle between the trends recipient filter and the stats row
-  document.getElementById('trends-filter-resize-handle').addEventListener('mousedown', e => {
-    e.preventDefault();
-    const filterDiv = document.getElementById('trends-filter');
-    const handle = document.getElementById('trends-filter-resize-handle');
-    const startY = e.clientY;
-    const startH = filterDiv.getBoundingClientRect().height;
-    handle.classList.add('dragging');
-    function onMove(ev) {
-      const newH = Math.max(40, Math.min(300, startH + (ev.clientY - startY)));
-      filterDiv.style.height = newH + 'px';
-    }
-    function onUp() {
-      handle.classList.remove('dragging');
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-    }
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-  });
-
-  // Tab switching
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
@@ -112,43 +92,33 @@
   // The background asks for a tab when a reminder is clicked.
   chrome.runtime.onMessage.addListener(msg => { if (msg.type === 'showTab') switchTab(msg.tab); });
 
-  // Trends range buttons
   document.querySelectorAll('.range-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       trendsRange = parseInt(btn.dataset.months, 10);
-      document.querySelectorAll('.range-btn').forEach(b => b.classList.toggle('range-active', b === btn));
+      document.querySelectorAll('.range-btn').forEach(b => {
+        b.classList.toggle('range-active', b === btn);
+        b.setAttribute('aria-pressed', b === btn);
+        b.textContent = b === btn ? `${b.dataset.months} months` : b.dataset.months;
+      });
       renderTrends();
     });
   });
 
-  // Trends table sortable column headers
-  document.querySelectorAll('#tab-trends th[data-sort]').forEach(th => {
-    th.addEventListener('click', () => {
-      const key = th.dataset.sort;
+  document.querySelectorAll('#tab-trends [data-sort]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.sort;
       if (trendsSortBy === key) trendsSortDir = -trendsSortDir;
       else { trendsSortBy = key; trendsSortDir = -1; }
       renderTrends();
     });
   });
 
-  document.getElementById('sort-date').addEventListener('click', () => {
-    if (sortBy === 'date') sortDir = -sortDir; else { sortBy = 'date'; sortDir = -1; }
-    renderSortButtons();
-    render();
-  });
-  document.getElementById('sort-amount').addEventListener('click', () => {
-    if (sortBy === 'amount') sortDir = -sortDir; else { sortBy = 'amount'; sortDir = -1; }
-    renderSortButtons();
-    render();
-  });
-
-  chrome.storage.local.get({ orders: {}, budget: 0, lastScan: 0, scanStatus: null, amazonOrigin: null }, data => {
+  chrome.storage.local.get({ orders: {}, budget: 0, lastScan: 0, scanStatus: null, amazonOrigin: null, completedMonths: {} }, data => {
     storedOrders = data.orders || {};
-    if (data.amazonOrigin && ORIGIN_META[data.amazonOrigin]) site = data.amazonOrigin;
+    completedMonths = data.completedMonths;
+    if (L.ORIGINS[data.amazonOrigin]) setSite(data.amazonOrigin);
     allOrders = L.ordersForSite(storedOrders, site);
     budget = data.budget;
-    if (data.amazonOrigin && ORIGIN_META[data.amazonOrigin]) setCurrency(data.amazonOrigin);
-    document.getElementById('budget-input').value = budget || '';
     // self-heal: clear any "scanning" flag if no scan is actually running in background
     if (data.scanStatus && data.scanStatus.scanning) {
       const stale = isStale(data.scanStatus);
@@ -173,7 +143,6 @@
       // cheap when there's nothing new.
       startScan();
     }
-    renderSortButtons();
     render();
     if (CartWatchViews.tabs.includes(location.hash.slice(1))) switchTab(location.hash.slice(1));
   });
@@ -181,11 +150,9 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.orders) storedOrders = changes.orders.newValue || {};
-    if (changes.budget) { budget = changes.budget.newValue; document.getElementById('budget-input').value = budget || ''; }
-    if (changes.amazonOrigin) {
-      const o = changes.amazonOrigin.newValue;
-      if (o && ORIGIN_META[o]) { site = o; setCurrency(o); }
-    }
+    if (changes.budget) budget = changes.budget.newValue || 0;
+    if (changes.completedMonths) completedMonths = changes.completedMonths.newValue || {};
+    if (L.ORIGINS[changes.amazonOrigin?.newValue]) setSite(changes.amazonOrigin.newValue);
     if (changes.orders || changes.amazonOrigin) allOrders = L.ordersForSite(storedOrders, site);
     if (changes.scanStatus || changes.lastScan) {
       chrome.storage.local.get({ scanStatus: null, lastScan: 0 }, d => renderScanProgress(d.scanStatus, d.lastScan));
@@ -193,368 +160,183 @@
     renderActiveTab();
   });
 
-  // --- Render ---
+  // --- Orders tab ---
 
   function render() {
-    const now = currentYearMonth();
-    document.getElementById('month-label').textContent = formatMonthLabel(viewMonth);
-    document.getElementById('next-month').disabled = viewMonth >= now;
+    const isCurrent = viewMonth === currentYearMonth();
+    $('month-label').textContent = formatMonthLabel(viewMonth);
+    $('next-month').disabled = isCurrent;
 
-    // Single pass over allOrders: compute filter sets and the filtered order list together.
-    const { monthOrders, addressNames, paymentMethods } = computeMonthData(viewMonth);
+    const { monthOrders, shown, people, payments } = computeMonthData(viewMonth);
+    const spent = shown.reduce((s, o) => s + L.netAmount(o), 0);
+    const filtered = excludedPeople.size > 0 || excludedPayments.size > 0;
 
-    renderAddressFilter(addressNames);
-    renderPaymentFilter(paymentMethods);
-
-    // Budget summary
-    const spent = monthOrders.reduce((s, o) => s + Math.max(0, o.amount - (o.refundedAmount || 0)), 0);
-    const pct = budget > 0 ? Math.min((spent / budget) * 100, 100) : 0;
-    const fill = document.getElementById('progress-fill');
-    fill.style.width = pct + '%';
-    fill.classList.toggle('warn', pct >= 75 && pct < 100);
-    fill.classList.toggle('over', spent > budget && budget > 0);
-    document.getElementById('progress-pct').textContent = budget > 0 ? Math.round(pct) + '%' : '--';
-    document.getElementById('spent-amount').textContent = fmt(spent);
-    const remainingEl = document.getElementById('remaining-amount');
-    const remainingLabelEl = document.getElementById('remaining-label');
-    if (budget > 0) {
-      const rem = budget - spent;
-      remainingEl.textContent = fmt(Math.abs(rem));
-      remainingEl.classList.toggle('over', rem < 0);
-      remainingLabelEl.textContent = rem < 0 ? 'over budget' : 'remaining';
-    } else {
-      remainingEl.textContent = '--';
-      remainingEl.classList.remove('over');
-      remainingLabelEl.textContent = 'remaining';
-    }
-
-    renderOrdersList(monthOrders);
+    renderBudgetHead(spent, isCurrent, filtered);
+    renderFilters(monthOrders, shown, people, payments);
+    renderOrdersList(shown, spent);
   }
 
-  // Single pass: returns filtered orders for the list plus unfiltered name/payment sets for
-  // the filter panel. Computing everything together avoids iterating allOrders three times.
+  // Returns the month's orders, the ones that pass the filters, and the filter choices.
   function computeMonthData(ym) {
-    const addressNames = new Set();
-    const paymentMethods = new Set();
-    const monthOrders = [];
-    for (const o of Object.values(allOrders)) {
-      if (!o.date || !o.date.startsWith(ym)) continue;
-      // collect filter options from all orders in the month before applying exclusions
-      if (o.shipTo) addressNames.add(o.shipTo);
-      if (o.paymentMethod) paymentMethods.add(o.paymentMethod);
-      // apply active filters for the visible list
-      if (hideCancelled && o.cancelled) continue;
-      if (hideRefunded && !o.cancelled && isFullRefund(o)) continue;
-      if (o.shipTo && excludedAddresses.has(o.shipTo)) continue;
-      if (o.paymentMethod && excludedPayments.has(o.paymentMethod)) continue;
-      monthOrders.push(o);
-    }
-    return { monthOrders, addressNames, paymentMethods };
+    const monthOrders = Object.values(allOrders).filter(o => o.date?.startsWith(ym));
+    const people = new Set(monthOrders.map(o => o.shipTo).filter(Boolean));
+    const payments = new Set(monthOrders.map(o => o.paymentMethod).filter(Boolean));
+    // A name unticked in one month may not exist in another, so forget it there.
+    for (const n of excludedPeople) if (!people.has(n)) excludedPeople.delete(n);
+    for (const n of excludedPayments) if (!payments.has(n)) excludedPayments.delete(n);
+    const shown = monthOrders.filter(o =>
+      !(hideCancelled && o.cancelled)
+      && !(hideRefunded && !o.cancelled && isFullRefund(o))
+      && !(o.shipTo && excludedPeople.has(o.shipTo))
+      && !(o.paymentMethod && excludedPayments.has(o.paymentMethod)));
+    return { monthOrders, shown, people, payments };
   }
 
-  function renderOrdersList(monthOrders) {
-    const list = document.getElementById('orders-list');
-    const savedScroll = list.scrollTop;
-    list.innerHTML = '';
+  function renderBudgetHead(spent, isCurrent, filtered) {
+    const s = { ...L.budgetSummary({}, budget), spent, remaining: budget - spent };
+    const headline = $('orders-headline');
+    const over = budget > 0 && s.remaining < 0;
+    headline.textContent = budget > 0
+      ? `${fmt(s.remaining)} ${over ? 'over' : isCurrent ? 'left' : 'under'}`
+      : `${fmt(spent)} spent`;
+    headline.classList.toggle('over', over);
 
-    const headerCount = document.getElementById('orders-header-count');
-    if (monthOrders.length === 0) {
-      const li = document.createElement('li');
-      li.className = 'empty-state';
-      li.textContent = hideCancelled || hideRefunded ? 'No orders to show for this month.' : 'No orders found for this month.';
-      list.appendChild(li);
-      document.getElementById('order-count').textContent = '';
-      headerCount.textContent = '';
+    const days = isCurrent ? `with ${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} to go` : '';
+    const what = filtered ? ' on the orders shown' : '';
+    $('orders-sub').textContent = budget > 0
+      ? `${isCurrent ? "You've" : 'You'} spent ${fmt(spent)}${what}${days && ', ' + days}.`
+      : 'Set a budget to see how much you have left.';
+    $('budget-label').textContent = budget > 0 ? `Budget ${budgetText()}` : 'Set a budget';
+
+    const wrap = $('orders-bar');
+    if (!(budget > 0)) { wrap.replaceChildren(); return; }
+    const pct = Math.round((spent / budget) * 100);
+    const labels = el('div', { class: 'bar-labels' });
+    if (over) {
+      // Line the budget label up with the point where the bar goes over.
+      const at = el('span', {}, `${budgetText()} budget`);
+      at.style.cssText = `width:${(budget / spent) * 100}%;min-width:max-content;text-align:right`;
+      labels.append(at, el('span', {}, `${pct}%`));
+    } else {
+      labels.append(el('span', {}, `${pct}%`), el('span', {}, `${budgetText()} budget`));
+    }
+    wrap.replaceChildren(UI.budgetBar(L.budgetParts(spent, budget), `Spending is ${pct}% of the budget`), labels);
+  }
+
+  function renderFilters(monthOrders, shown, people, payments) {
+    chipLabel($('people-btn'), UI.peopleLabel(people, excludedPeople), excludedPeople.size > 0);
+    $('people-btn').parentElement.hidden = people.size < 2;
+    UI.fillChecks($('people-menu'), people, excludedPeople, 'Everyone', render);
+
+    const n = monthOrders.length;
+    chipLabel($('show-btn'), shown.length === n ? `All ${n} ${n === 1 ? 'order' : 'orders'}` : `${shown.length} of ${n} orders`,
+      shown.length < n && (hideCancelled || hideRefunded || excludedPayments.size > 0));
+    $('payment-checks').hidden = payments.size === 0;
+    UI.fillChecks($('payment-checks'), payments, excludedPayments, 'All payment methods', render);
+  }
+
+  function chipLabel(btn, text, on) {
+    btn.replaceChildren(el('span', { class: 'label' }, text), icon('down', 12));
+    btn.classList.toggle('on', !!on);
+  }
+
+  function renderOrdersList(shown, spent) {
+    const list = $('orders-list');
+    const savedScroll = list.scrollTop;
+    const [by, dir] = $('orders-sort').value.split('-');
+    const sign = dir === 'desc' ? -1 : 1;
+    shown.sort((a, b) => sign * (by === 'amount' ? a.amount - b.amount : a.date.localeCompare(b.date)));
+
+    if (!shown.length) {
+      list.replaceChildren(el('p', { class: 'empty' }, hideCancelled || hideRefunded || excludedPeople.size || excludedPayments.size
+        ? 'No orders match these filters.' : 'No orders found for this month.'));
       return;
     }
-
-    document.getElementById('order-count').textContent = monthOrders.length;
-    headerCount.textContent = monthOrders.length;
-    monthOrders.sort((a, b) => {
-      if (sortBy === 'amount') return (a.amount - b.amount) * sortDir;
-      return a.date.localeCompare(b.date) * sortDir;
-    });
-
-    // Build all rows into a fragment to minimize reflows
-    const fragment = document.createDocumentFragment();
-    monthOrders.forEach(o => {
-      const key = o.id || `${o.date}_${o.amount}`;
-      const names = o.productNames?.length > 0 ? o.productNames
-        : o.productName ? [o.productName] : ['Unknown order'];
-      const isMulti = names.length > 1;
-      const isExpanded = expandedOrders.has(key);
-
-      fragment.appendChild(buildOrderRow(o, key, names, isMulti, isExpanded));
-
-      if (isMulti && isExpanded) {
-        names.slice(1).forEach(name => fragment.appendChild(buildSubRow(name)));
+    const nodes = [];
+    let day = null;
+    for (const o of shown) {
+      if (by === 'date' && o.date !== day) {
+        day = o.date;
+        nodes.push(el('h2', { class: 'day' }, formatDay(o.date)));
       }
-    });
-    list.appendChild(fragment);
+      // An order that is a fifth or more of the month is worth pointing out.
+      const share = shown.length > 4 && spent > 0 ? L.netAmount(o) / spent : 0;
+      nodes.push(...orderRow(o, by === 'amount', share >= 0.2 ? Math.round(share * 100) : 0));
+    }
+    list.replaceChildren(...nodes);
     list.scrollTop = savedScroll;
   }
 
-  function buildOrderRow(o, key, names, isMulti, isExpanded) {
-    const li = document.createElement('li');
-    li.className = 'order-item';
+  function orderRow(o, showDate, share) {
+    const key = o.id || `${o.date}_${o.amount}`;
+    const names = o.productNames?.length ? o.productNames : [o.productName || 'Unknown order'];
+    const open = expandedOrders.has(key);
+    const notes = [];
+    if (showDate) notes.push(el('span', { class: 'item-note' }, formatDay(o.date)));
+    const state = orderState(o);
+    if (state) notes.push(el('span', { class: `item-note ${state.tone}`, title: state.title }, state.text));
+    if (share) notes.push(el('span', { class: 'item-note bad' }, `${share}% of this month's spending`));
 
-    const dateEl = document.createElement('span');
-    dateEl.className = 'order-date';
-    dateEl.textContent = formatDate(o.date);
-    li.appendChild(dateEl);
+    const expand = names.length > 1 && el('button', {
+      class: 'expand-btn', 'aria-expanded': String(open), 'aria-label': `${open ? 'Hide' : 'Show'} the other items in this order`,
+      onclick: () => { if (open) expandedOrders.delete(key); else expandedOrders.add(key); render(); },
+    }, `+${names.length - 1}`, icon('down', 12));
 
-    if (isMulti) {
-      const btn = document.createElement('button');
-      btn.className = 'expand-btn';
-      btn.title = isExpanded ? 'Collapse' : 'Expand';
-      btn.textContent = isExpanded ? '▼' : '▶';
-      btn.addEventListener('click', () => {
-        if (expandedOrders.has(key)) expandedOrders.delete(key);
-        else expandedOrders.add(key);
-        render();
-      });
-      li.appendChild(btn);
-    } else {
-      const ph = document.createElement('span');
-      ph.className = 'expand-placeholder';
-      li.appendChild(ph);
-    }
-
-    const badge = buildBadgeEl(o);
-    if (badge) li.appendChild(badge);
-
-    const displayName = isMulti && !isExpanded ? `${names[0]} +${names.length - 1} more` : names[0];
-    const nameEl = document.createElement('span');
-    nameEl.className = 'order-name';
-    nameEl.title = names[0];
-    nameEl.textContent = displayName;
-    li.appendChild(nameEl);
-
-    const amtEl = document.createElement('span');
-    amtEl.className = 'order-amount';
-    amtEl.textContent = fmt(o.amount);
-    li.appendChild(amtEl);
-
-    return li;
-  }
-
-  function buildSubRow(name) {
-    const sub = document.createElement('li');
-    sub.className = 'order-item order-item-sub';
-
-    const dateEl = document.createElement('span');
-    dateEl.className = 'order-date';
-    sub.appendChild(dateEl);
-
-    const ph = document.createElement('span');
-    ph.className = 'expand-placeholder';
-    sub.appendChild(ph);
-
-    const nameEl = document.createElement('span');
-    nameEl.className = 'order-name sub-name';
-    nameEl.title = name;
-    nameEl.textContent = name;
-    sub.appendChild(nameEl);
-
-    const amtEl = document.createElement('span');
-    amtEl.className = 'order-amount';
-    sub.appendChild(amtEl);
-
-    return sub;
+    const row = el('div', { class: 'item' + (share ? ' item-big' : '') },
+      UI.categoryTile(names[0]),
+      el('span', { class: 'item-text' }, el('span', { class: 'item-name', title: names[0] }, names[0]), notes.length > 0 && el('span', { class: 'item-notes' }, ...notes)),
+      expand,
+      el('span', { class: 'amount' + (o.cancelled || isFullRefund(o) ? ' void' : '') }, fmt(o.amount)));
+    return open && names.length > 1
+      ? [row, el('ul', { class: 'sub-items' }, ...names.slice(1).map(n => el('li', { title: n }, n)))]
+      : [row];
   }
 
   function isFullRefund(o) {
     return !!o.refundComplete || (o.refundedAmount > 0 && o.refundedAmount >= o.amount);
   }
 
-  function buildBadgeEl(o) {
-    const refunded = o.refundedAmount || 0;
-    const fullRefund = isFullRefund(o);
-    const isPartialRefund = refunded > 0 && !fullRefund;
-
-    let cls = null, text = null, title = null;
-    if (o.cancelled)          { cls = 'cancelled';     text = 'CANCELLED'; }
-    else if (o.returnStarted) { cls = 'return-started'; text = 'RETURNING'; }
-    else if (fullRefund)      {                          text = 'REFUNDED'; }
-    else if (isPartialRefund) { cls = 'partial'; text = `−${fmt(refunded)}`; title = `Partial refund of ${fmt(refunded)}`; }
-
-    if (!text && o.refundUnknown) {
-      cls = 'partial'; text = 'PART REFUNDED';
-      title = "Some items were refunded, but Amazon's order list doesn't show how much. The full order still counts toward your budget.";
+  function orderState(o) {
+    if (o.cancelled) return { text: 'Cancelled', tone: '' };
+    if (o.returnStarted) return { text: 'Return started', tone: 'bad' };
+    if (isFullRefund(o)) return { text: 'Refunded', tone: 'good' };
+    if (o.refundedAmount > 0) return { text: `${fmt(o.refundedAmount)} refunded`, tone: 'good' };
+    if (o.refundUnknown) {
+      return { text: 'Partly refunded', tone: '', title: "Some items were refunded, but Amazon's order list doesn't show how much. The full order still counts toward your budget." };
     }
-    if (!text) return null;
-    const el = document.createElement('span');
-    el.className = 'refund-badge' + (cls ? ' ' + cls : '');
-    el.textContent = text;
-    if (title) el.title = title;
-    return el;
+    return null;
   }
 
-  // Show or hide the overall filter panel depending on whether either sub-section has data.
-  function updateFilterPanel(hasAddresses, hasPayments) {
-    const filterRow = document.getElementById('filter-row');
-    const handle = document.getElementById('filter-resize-handle');
-    const hasAny = hasAddresses || hasPayments;
-    if (!hasAny) {
-      filterRow.style.display = 'none';
-      handle.style.display = 'none';
-    } else {
-      if (filterRow.style.display === 'none') {
-        filterRow.style.display = '';
-        if (!filterRow.style.height) filterRow.style.height = '120px';
-      }
-      handle.style.display = '';
-    }
-  }
-
-  function renderAddressFilter(names) {
-    const container = document.getElementById('card-filter-checks');
-    const filterAllCb = document.getElementById('filter-all');
-    const section = document.getElementById('address-filter-section');
-
-    section.style.display = names.size === 0 ? 'none' : '';
-
-    // remove stale exclusions
-    for (const n of excludedAddresses) {
-      if (!names.has(n)) excludedAddresses.delete(n);
-    }
-
-    container.innerHTML = '';
-    Array.from(names).sort().forEach(n => {
-      const label = document.createElement('label');
-      label.className = 'filter-check-item';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.value = n;
-      cb.checked = !excludedAddresses.has(n);
-      cb.addEventListener('change', () => {
-        if (cb.checked) excludedAddresses.delete(n); else excludedAddresses.add(n);
-        filterAllCb.checked = excludedAddresses.size === 0;
-        filterAllCb.indeterminate = excludedAddresses.size > 0 && excludedAddresses.size < names.size;
-        render();
-      });
-      const span = document.createElement('span');
-      span.textContent = n;
-      label.appendChild(cb);
-      label.appendChild(span);
-      container.appendChild(label);
-    });
-
-    filterAllCb.checked = excludedAddresses.size === 0;
-    filterAllCb.indeterminate = excludedAddresses.size > 0 && excludedAddresses.size < names.size;
-    filterAllCb.onchange = () => {
-      if (filterAllCb.checked) excludedAddresses.clear();
-      else names.forEach(n => excludedAddresses.add(n));
-      render();
-    };
-  }
-
-  function renderPaymentFilter(methods) {
-    const container = document.getElementById('payment-filter-checks');
-    const filterAllCb = document.getElementById('filter-payments-all');
-    const section = document.getElementById('payment-filter-section');
-
-    section.style.display = methods.size === 0 ? 'none' : '';
-
-    // remove stale exclusions
-    for (const m of excludedPayments) {
-      if (!methods.has(m)) excludedPayments.delete(m);
-    }
-
-    container.innerHTML = '';
-    Array.from(methods).sort().forEach(m => {
-      const label = document.createElement('label');
-      label.className = 'filter-check-item';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.value = m;
-      cb.checked = !excludedPayments.has(m);
-      cb.addEventListener('change', () => {
-        if (cb.checked) excludedPayments.delete(m); else excludedPayments.add(m);
-        filterAllCb.checked = excludedPayments.size === 0;
-        filterAllCb.indeterminate = excludedPayments.size > 0 && excludedPayments.size < methods.size;
-        render();
-      });
-      const span = document.createElement('span');
-      span.textContent = m;
-      label.appendChild(cb);
-      label.appendChild(span);
-      container.appendChild(label);
-    });
-
-    filterAllCb.checked = excludedPayments.size === 0;
-    filterAllCb.indeterminate = excludedPayments.size > 0 && excludedPayments.size < methods.size;
-    filterAllCb.onchange = () => {
-      if (filterAllCb.checked) excludedPayments.clear();
-      else methods.forEach(m => excludedPayments.add(m));
-      render();
-    };
-
-    // update the outer panel now that both sub-sections have been rendered
-    const hasAddresses = document.getElementById('address-filter-section').style.display !== 'none';
-    updateFilterPanel(hasAddresses, methods.size > 0);
-  }
-
-  function renderSortButtons() {
-    const dateBtn = document.getElementById('sort-date');
-    const amtBtn = document.getElementById('sort-amount');
-    const arrow = sortDir === -1 ? ' ↓' : ' ↑';
-    dateBtn.textContent = 'Date' + (sortBy === 'date' ? arrow : '');
-    dateBtn.classList.toggle('sort-active', sortBy === 'date');
-    amtBtn.textContent = 'Amount' + (sortBy === 'amount' ? arrow : '');
-    amtBtn.classList.toggle('sort-active', sortBy === 'amount');
-  }
+  // --- Footer ---
 
   function renderScanProgress(status, lastScanTs) {
-    const btn = document.getElementById('scan-btn');
-    const barWrap = document.getElementById('scan-bar-wrap');
-    const barFill = document.getElementById('scan-bar-fill');
-    const progressEl = document.getElementById('scan-progress');
-    const lastScanEl = document.getElementById('last-scan');
+    const scanning = !!(status && status.scanning && !isStale(status));
+    $('scan-btn').disabled = scanning;
+    $('scan-label').textContent = scanning ? 'Scanning...' : 'Update orders';
+    $('scan-bar-wrap').style.display = scanning ? '' : 'none';
 
-    const scanning = status && status.scanning && !isStale(status);
-    btn.disabled = scanning;
-    btn.textContent = scanning ? 'Scanning Amazon Orders...' : 'Update Amazon Orders';
+    const lines = (a, b) => $('last-scan').replaceChildren(el('span', {}, a), ...(b ? [el('span', {}, b)] : []));
+    const note = !scanning && status && (status.error || status.info);
+    $('scan-progress').textContent = note || '';
+    $('scan-progress').style.display = note ? '' : 'none';
 
     if (scanning) {
-      barWrap.style.display = '';
-      if (status.phase === 'orders') {
-        barFill.classList.add('indeterminate');
-        barFill.style.width = '';
-        const monthToShow = status.currentScanMonth || status.targetMonth || viewMonth;
-        progressEl.textContent = `Scanning orders for ${formatMonthLabel(monthToShow)} - ${status.monthFound || 0} found`;
-      }
-      progressEl.style.display = '';
-      lastScanEl.textContent = '';
+      lines(formatMonthLabel(status.currentScanMonth || status.targetMonth || viewMonth), `${status.monthFound || 0} found`);
+      return;
+    }
+    if (lastScanTs) {
+      lines(status?.upToDate ? 'Up to date' : 'Last scanned',
+        new Date(lastScanTs).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
     } else {
-      barWrap.style.display = 'none';
-      barFill.classList.remove('indeterminate');
-      if (status && status.error) {
-        progressEl.textContent = status.error;
-        progressEl.style.display = '';
-      } else if (status && status.info) {
-        progressEl.textContent = status.info;
-        progressEl.style.display = '';
-      } else if (status && status.upToDate) {
-        progressEl.textContent = 'Up to date';
-        progressEl.style.display = '';
-      } else {
-        progressEl.style.display = 'none';
-      }
-      if (lastScanTs) {
-        const d = new Date(lastScanTs);
-        lastScanEl.textContent = 'Last scanned: ' + d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-      } else {
-        lastScanEl.textContent = 'Not scanned yet - click above to scan.';
-      }
+      lines('Not scanned yet');
+    }
 
-      // Pop up a prominent alert for scan errors the user should not miss
-      // (timeouts, not-signed-in). errorAt ensures we only show each error once
-      // per popup session.
-      if (status && status.needsAttention && status.errorAt && status.errorAt > lastAlertedAt) {
-        lastAlertedAt = status.errorAt;
-        showAlert(status.info);
-      }
+    // Pop up a prominent alert for scan errors the user should not miss
+    // (timeouts, not-signed-in). errorAt ensures we only show each error once
+    // per popup session.
+    if (status && status.needsAttention && status.errorAt && status.errorAt > lastAlertedAt) {
+      lastAlertedAt = status.errorAt;
+      showAlert(status.info);
     }
   }
 
@@ -606,7 +388,7 @@
 
   function showAlert(message) { showDialog({ message }); }
   // Native confirm() gets clipped in narrow popups.
-  function showConfirm(message, onConfirm) { showDialog({ message, onConfirm }); }
+  function showConfirm(message, okLabel, onConfirm) { showDialog({ message, okLabel, danger: true, onConfirm }); }
 
   function showDialog(d) {
     if (dialogOpen) { dialogQueue.push(d); return; }
@@ -616,8 +398,10 @@
     const cancelBtn = document.getElementById('confirm-cancel');
     document.getElementById('confirm-message').textContent = d.message;
     cancelBtn.style.display = d.onConfirm ? '' : 'none';
-    okBtn.classList.toggle('alert-mode', !d.onConfirm);
+    okBtn.textContent = d.okLabel || 'OK';
+    okBtn.classList.toggle('danger-fill', !!d.danger);
     overlay.style.display = 'flex';
+    (d.onConfirm ? cancelBtn : okBtn).focus();
     const close = confirmed => {
       overlay.style.display = 'none';
       okBtn.onclick = cancelBtn.onclick = overlay.onclick = null;
@@ -631,7 +415,7 @@
   }
 
   function clearData() {
-    showConfirm('Clear all stored orders, holds, settings and budget? This cannot be undone.', doClearData);
+    showConfirm('Clear all your orders, holds, settings and budget? This cannot be undone.', 'Clear everything', doClearData);
   }
 
   function doClearData() {
@@ -641,27 +425,24 @@
         return;
       }
       allOrders = storedOrders = {};
+      completedMonths = {};
       budget = 0;
-      excludedAddresses = new Set();
-      excludedPayments = new Set();
-      document.getElementById('budget-input').value = '';
+      excludedPeople.clear();
+      excludedPayments.clear();
+      $('settings-overlay').style.display = 'none';
       renderScanProgress(null, 0);
       renderActiveTab();
     });
   }
 
-  function onBudgetChange(e) {
-    budget = parseFloat(e.target.value) || 0;
-    safeSet({ budget });
-    render();
-  }
-
-  // --- Trends tab ---
-
   function switchTab(tab) {
     activeTab = tab;
+    UI.closeMenu();
     document.querySelectorAll('.tab-content').forEach(t => { t.style.display = t.id === `tab-${tab}` ? '' : 'none'; });
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('tab-active', b.dataset.tab === tab));
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      b.classList.toggle('tab-active', b.dataset.tab === tab);
+      if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
     renderActiveTab();
   }
 
@@ -671,157 +452,120 @@
     else CartWatchViews.render(activeTab);
   }
 
+  // --- Trends tab ---
+
   // Returns an array of 'YYYY-MM' strings for the last n completed months (oldest first).
   function getCompletedMonthRange(n) {
-    const months = [];
-    const now = new Date();
-    for (let i = n; i >= 1; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
-    }
-    return months;
-  }
-
-  function renderTrendsFilter(recipients) {
-    const filterDiv = document.getElementById('trends-filter');
-    const container = document.getElementById('trends-filter-checks');
-    const filterAllCb = document.getElementById('trends-filter-all');
-    const handle = document.getElementById('trends-filter-resize-handle');
-
-    if (recipients.size <= 1) {
-      filterDiv.style.display = 'none';
-      handle.style.display = 'none';
-      excludedTrendsAddresses.clear();
-      return;
-    }
-    if (filterDiv.style.display === 'none') {
-      filterDiv.style.display = '';
-      if (!filterDiv.style.height) filterDiv.style.height = '90px';
-    }
-    handle.style.display = '';
-
-    // Remove exclusions for recipients no longer in range
-    for (const n of excludedTrendsAddresses) {
-      if (!recipients.has(n)) excludedTrendsAddresses.delete(n);
-    }
-
-    container.innerHTML = '';
-    Array.from(recipients).sort().forEach(n => {
-      const label = document.createElement('label');
-      label.className = 'filter-check-item';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = !excludedTrendsAddresses.has(n);
-      cb.addEventListener('change', () => {
-        if (cb.checked) excludedTrendsAddresses.delete(n); else excludedTrendsAddresses.add(n);
-        filterAllCb.checked = excludedTrendsAddresses.size === 0;
-        filterAllCb.indeterminate = excludedTrendsAddresses.size > 0 && excludedTrendsAddresses.size < recipients.size;
-        renderTrends();
-      });
-      const span = document.createElement('span');
-      span.textContent = n;
-      label.appendChild(cb);
-      label.appendChild(span);
-      container.appendChild(label);
-    });
-
-    filterAllCb.checked = excludedTrendsAddresses.size === 0;
-    filterAllCb.indeterminate = excludedTrendsAddresses.size > 0 && excludedTrendsAddresses.size < recipients.size;
-    filterAllCb.onchange = () => {
-      if (filterAllCb.checked) excludedTrendsAddresses.clear();
-      else recipients.forEach(n => excludedTrendsAddresses.add(n));
-      renderTrends();
-    };
+    const now = currentYearMonth();
+    return Array.from({ length: n }, (_, i) => L.offsetMonth(now, i - n));
   }
 
   function renderTrends() {
     const months = getCompletedMonthRange(trendsRange);
-    const monthSet = new Set(months);
+    const inRange = Object.values(allOrders).filter(o => months.includes(o.date?.slice(0, 7)));
+    const people = new Set(inRange.map(o => o.shipTo).filter(Boolean));
+    for (const n of excludedTrendsPeople) if (!people.has(n)) excludedTrendsPeople.delete(n);
+    chipLabel($('trends-people-btn'), UI.peopleLabel(people, excludedTrendsPeople), false);
+    $('trends-people-btn').parentElement.style.visibility = people.size < 2 ? 'hidden' : '';
+    UI.fillChecks($('trends-people-menu'), people, excludedTrendsPeople, 'Everyone', renderTrends);
 
-    // Collect all recipient names present in the range
-    const recipients = new Set();
-    for (const o of Object.values(allOrders)) {
-      if (monthSet.has(o.date?.slice(0, 7)) && o.shipTo) recipients.add(o.shipTo);
-    }
-    renderTrendsFilter(recipients);
-
-    // Compute monthly net spend and order count, applying recipient filter
-    const totals = {};
-    months.forEach(m => { totals[m] = { net: 0, count: 0 }; });
-    for (const o of Object.values(allOrders)) {
-      const m = o.date?.slice(0, 7);
-      if (!m || !totals[m]) continue;
-      if (o.shipTo && excludedTrendsAddresses.has(o.shipTo)) continue;
-      totals[m].net += Math.max(0, (o.amount || 0) - (o.refundedAmount || 0));
-      totals[m].count++;
-    }
-
-    // Stats across all months in range
-    const values = months.map(m => totals[m].net);
-    const avg = values.reduce((a, b) => a + b, 0) / values.length;
-    const sorted = [...values].sort((a, b) => a - b);
-    const mid = Math.floor(sorted.length / 2);
-    const median = sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
-
-    document.getElementById('stat-avg').textContent = fmt(avg);
-    document.getElementById('stat-median').textContent = fmt(median);
-    document.getElementById('stat-max').textContent = fmt(Math.max(...values));
-    document.getElementById('stat-min').textContent = fmt(Math.min(...values));
-
-    renderTrendsSortHeaders();
-
-    // Table, sorted by the active column; double-click a row to view that month in Orders tab
-    const tbody = document.getElementById('trends-tbody');
-    tbody.innerHTML = '';
-    if (values.every(v => v === 0) && months.every(m => totals[m].count === 0)) {
-      const tr = document.createElement('tr');
-      const td = document.createElement('td');
-      td.colSpan = 3;
-      td.className = 'trends-empty';
-      td.textContent = 'No orders found for this period. Click Update Amazon Orders to scan.';
-      tr.appendChild(td);
-      tbody.appendChild(tr);
-      return;
-    }
-
-    const rows = months.map(m => ({ month: m, count: totals[m].count, net: totals[m].net }));
-    rows.sort((a, b) => {
-      let cmp;
-      if (trendsSortBy === 'orders') cmp = a.count - b.count;
-      else if (trendsSortBy === 'total') cmp = a.net - b.net;
-      else cmp = a.month.localeCompare(b.month);
-      return cmp * trendsSortDir;
+    const rows = months.map(month => {
+      const all = inRange.filter(o => o.date.startsWith(month));
+      const mine = all.filter(o => !(o.shipTo && excludedTrendsPeople.has(o.shipTo)));
+      return {
+        month,
+        count: mine.length,
+        net: mine.reduce((s, o) => s + L.netAmount(o), 0),
+        // Zero orders in a month that was never read means unknown, not $0.
+        known: all.length > 0 || L.monthIsCovered(month, completedMonths[L.monthKey(site, month)]),
+      };
     });
+    const known = rows.filter(r => r.known);
+    const unknown = rows.length - known.length;
+    const values = known.map(r => r.net).sort((a, b) => a - b);
+    const hasOrders = known.some(r => r.count > 0);
 
-    const frag = document.createDocumentFragment();
-    rows.forEach(({ month: m, count, net }) => {
-      const tr = document.createElement('tr');
-      tr.style.cursor = 'pointer';
-      tr.title = 'Double-click to view in Orders tab';
-      tr.addEventListener('dblclick', () => { viewMonth = m; switchTab('orders'); });
-      const tdMonth = document.createElement('td');
-      tdMonth.textContent = formatMonthLabel(m);
-      const tdCount = document.createElement('td');
-      tdCount.className = 'col-right';
-      tdCount.textContent = count;
-      const tdTotal = document.createElement('td');
-      tdTotal.className = 'col-right col-total';
-      tdTotal.textContent = fmt(net);
-      tr.appendChild(tdMonth);
-      tr.appendChild(tdCount);
-      tr.appendChild(tdTotal);
-      frag.appendChild(tr);
-    });
-    tbody.appendChild(frag);
+    if (hasOrders) {
+      const avg = values.reduce((a, b) => a + b, 0) / values.length;
+      const diff = Math.round(avg - budget);
+      $('trends-headline').textContent = `${whole(avg)} a month`;
+      const vs = budget > 0 ? (diff === 0 ? `, right on your ${budgetText()} budget` : `, ${whole(diff)} ${diff > 0 ? 'over' : 'under'} your ${budgetText()} budget`) : '';
+      const gap = unknown ? ` ${unknown} ${unknown === 1 ? "month hasn't" : "months haven't"} been scanned.` : '';
+      $('trends-sub').textContent = `Your average${vs}.${gap}`;
+    } else {
+      $('trends-headline').textContent = 'Nothing to show yet';
+      $('trends-sub').textContent = 'Click Update orders to scan these months.';
+    }
+    $('trends-chart').replaceChildren(...(hasOrders ? [trendsChart(rows)] : []));
+    renderTrendsTable(rows);
+
+    const mid = Math.floor(values.length / 2);
+    const median = values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+    const stat = (label, v) => el('span', {}, `${label} `, el('strong', {}, whole(v)));
+    $('trends-stats').hidden = values.length < 2 || !hasOrders;
+    if (hasOrders) $('trends-stats').replaceChildren(stat('Median', median), stat('High', values[values.length - 1]), stat('Low', values[0]));
   }
 
-  function renderTrendsSortHeaders() {
-    const arrow = trendsSortDir === -1 ? ' ↓' : ' ↑';
-    document.querySelectorAll('#tab-trends th[data-sort]').forEach(th => {
-      const key = th.dataset.sort;
-      th.textContent = TRENDS_COL_LABELS[key] + (trendsSortBy === key ? arrow : '');
-      th.classList.toggle('sort-active', trendsSortBy === key);
+  function trendsChart(rows) {
+    const H = 158;
+    const top = Math.max(budget, ...rows.map(r => r.net)) || 1;
+    const px = v => Math.round((v / top) * H);
+    const short = m => monthDate(m).toLocaleDateString(undefined, { month: 'short' });
+    const cols = rows.map(r => {
+      const col = el('div', { class: 'chart-col', title: r.known ? `${formatMonthLabel(r.month)}: ${fmt(r.net)}` : `${formatMonthLabel(r.month)}: not scanned` });
+      const over = budget > 0 ? Math.max(0, r.net - budget) : 0;
+      const main = el('div', { class: 'col-main' });
+      main.style.height = px(r.net - over) + 'px';
+      if (over > 0) {
+        const cap = el('div', { class: 'col-over' });
+        cap.style.height = Math.max(3, px(over)) + 'px';
+        col.append(cap);
+      }
+      // Twelve columns are too narrow for amounts; the table below has them.
+      if (rows.length < 12 && r.known) {
+        if (px(r.net - over) >= 34) main.textContent = whole(r.net);
+        else { main.style.paddingTop = 0; col.prepend(el('div', { class: 'col-top' }, whole(r.net))); }
+      } else {
+        main.style.paddingTop = 0;
+      }
+      col.append(main);
+      return col;
     });
+    const plot = el('div', { class: 'chart-cols' }, ...cols);
+    const chart = el('div', { class: `chart chart-${rows.length}` + (budget > 0 ? ' has-budget' : ''), role: 'img',
+      'aria-label': `Spending by month${budget > 0 ? ` against a ${budgetText()} budget` : ''}: ${rows.map(r => `${formatMonthLabel(r.month)} ${r.known ? whole(r.net) : 'not scanned'}`).join(', ')}` }, plot);
+    if (budget > 0) {
+      const line = el('div', { class: 'chart-line' }), label = el('span', { class: 'chart-line-label' }, budgetText(), el('br'), 'budget');
+      // The month names below take 23px, so the plot's baseline sits that far up.
+      line.style.bottom = 24 + px(budget) + 'px';
+      label.style.bottom = Math.max(24, 24 + px(budget) - 37) + 'px';
+      chart.append(line, label);
+    }
+    const names = el('div', { class: 'chart-names' }, ...rows.map(r => el('span', {}, short(r.month))));
+    names.style.height = '23px';
+    chart.insertBefore(names, plot.nextSibling);
+    return chart;
+  }
+
+  function renderTrendsTable(rows) {
+    const arrow = trendsSortDir === -1 ? ' ↓' : ' ↑';
+    document.querySelectorAll('#tab-trends [data-sort]').forEach(b => {
+      const on = trendsSortBy === b.dataset.sort;
+      b.textContent = TRENDS_COL_LABELS[b.dataset.sort] + (on ? arrow : '');
+      b.classList.toggle('sort-active', on);
+    });
+    $('trends-budget-col').hidden = !(budget > 0);
+    const by = { orders: (a, b) => a.count - b.count, total: (a, b) => a.net - b.net, month: (a, b) => a.month.localeCompare(b.month) }[trendsSortBy];
+    const sorted = [...rows].sort((a, b) => by(a, b) * trendsSortDir);
+    $('trends-tbody').replaceChildren(...sorted.map(r => {
+      const diff = Math.round(r.net - budget);
+      const open = () => { viewMonth = r.month; switchTab('orders'); };
+      return el('tr', {},
+        el('th', { scope: 'row' }, el('button', { onclick: open, title: "See this month's orders" }, formatMonthLabel(r.month))),
+        el('td', { class: 'num count' }, r.known ? String(r.count) : ''),
+        el('td', { class: 'num total' }, r.known ? fmt(r.net) : el('span', { class: 'count' }, 'Not scanned')),
+        budget > 0 && el('td', { class: 'num ' + (diff > 0 ? 'bad' : 'good') }, !r.known ? '' : diff === 0 ? 'On budget' : `${whole(diff)} ${diff > 0 ? 'over' : 'under'}`));
+    }));
   }
 
   // --- Helpers ---
@@ -840,34 +584,31 @@
   }
 
   function currentYearMonth() {
-    const d = new Date();
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    return L.ymd(new Date()).slice(0, 7);
   }
 
-  function offsetMonth(ym, delta) {
+  function monthDate(ym) {
     const [y, m] = ym.split('-').map(Number);
-    const d = new Date(y, m - 1 + delta, 1);
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    return new Date(y, m - 1, 1);
   }
 
   function formatMonthLabel(ym) {
-    const [y, m] = ym.split('-').map(Number);
-    return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    return monthDate(ym).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   }
 
-  function formatDate(iso) {
+  function formatDay(iso) {
     const [y, m, d] = iso.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   }
 
-  function setCurrency(origin) {
-    currencySymbol = ORIGIN_META[origin]?.symbol || '$';
-    document.getElementById('currency-symbol').textContent = currencySymbol;
+  function setSite(origin) {
+    site = origin;
+    currencySymbol = L.ORIGINS[origin].symbol;
+    $('currency-symbol').textContent = currencySymbol;
   }
 
-  function fmt(n) {
-    return currencySymbol + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  }
-
-
+  function fmt(n) { return L.fmtMoney(currencySymbol, n); }
+  function whole(n) { return L.fmtWhole(currencySymbol, n); }
+  // "$1,000", or "$99.50" when the budget is not a round number
+  function budgetText() { return Number.isInteger(budget) ? whole(budget) : fmt(budget); }
 })();

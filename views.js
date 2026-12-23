@@ -7,18 +7,10 @@ globalThis.CartWatchViews = (() => {
   let requestScan = () => {};
   let checking = new Set();
 
-  function el(tag, props = {}, ...kids) {
-    const n = document.createElement(tag);
-    for (const [k, v] of Object.entries(props)) {
-      if (k === 'class') n.className = v;
-      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
-      else n[k] = v;
-    }
-    n.append(...kids.filter(k => k !== null && k !== undefined && k !== false));
-    return n;
-  }
-  const link = (href, text, cls = 'row-btn') => el('a', { href, target: '_blank', rel: 'noopener', class: cls }, text);
-  const btn = (text, onclick, cls = 'row-btn') => el('button', { onclick, class: cls }, text);
+  const { el, icon, categoryTile } = globalThis.CartWatchUI;
+  const extLink = (href, glyph, text) => el('a', { href, target: '_blank', rel: 'noopener', class: 'text-btn' }, icon(glyph, 15), text);
+  const act = (glyph, text, onclick, disabled) => el('button', { onclick, disabled: !!disabled, class: 'text-btn' }, icon(glyph, 15), text);
+  const btn = (text, onclick, cls) => el('button', { onclick, class: `btn ${cls}` }, text);
 
   const get = keys => chrome.storage.local.get(keys);
   const getData = async () => {
@@ -47,55 +39,67 @@ globalThis.CartWatchViews = (() => {
     await chrome.storage.local.set({ holds: holds.map(h => (h.id === id ? { ...h, ...patch } : h)) });
   }
 
+  // What the last price check found. Nothing to say until there has been one.
   function priceLine(h) {
-    if (h.price === null) return el('div', { class: 'row-meta' }, 'No price was shown when you held this.');
-    const was = `Held at ${L.fmtMoney(h.symbol, h.price)}`;
-    if (!h.checkedAt) return el('div', { class: 'row-meta' }, was);
-    if (h.priceNow === null) return el('div', { class: 'row-meta' }, `${was}. Couldn't read the price today.`);
-    const now = L.fmtMoney(h.symbol, h.priceNow);
-    if (h.priceNow === h.price) return el('div', { class: 'row-meta' }, `${was}. Same price on ${tsDate(h.checkedAt)}.`);
+    if (h.price === null) return el('div', { class: 'hold-when' }, 'No price was shown when you held this.');
+    if (!h.checkedAt) return null;
+    if (h.priceNow === null) return el('div', { class: 'hold-when' }, "Couldn't read the price today.");
+    if (h.priceNow === h.price) return el('div', { class: 'hold-when' }, `Same price on ${tsDate(h.checkedAt)}.`);
     const down = h.priceNow < h.price;
-    return el('div', { class: 'row-meta' }, `${was}. `,
-      el('strong', { class: down ? 'good' : 'bad' }, `Now ${now}, ${down ? 'down' : 'up'} ${L.fmtMoney(h.symbol, h.priceNow - h.price)}`));
+    return el('div', { class: `hold-when ${down ? 'good' : 'bad'}` },
+      `Now ${L.fmtMoney(h.symbol, h.priceNow)}, ${down ? 'down' : 'up'} ${L.fmtMoney(h.symbol, h.priceNow - h.price)}`);
+  }
+
+  function checkPrice(h) {
+    checking.add(h.id);
+    render('holds');
+    chrome.runtime.sendMessage({ type: 'checkPrice', id: h.id }, () => {
+      void chrome.runtime.lastError;
+      checking.delete(h.id);
+      render('holds');
+    });
   }
 
   function holdRow(h) {
     const due = h.status === 'due';
-    const check = btn(checking.has(h.id) ? 'Checking...' : 'Check price', () => {
-      checking.add(h.id);
-      render('holds');
-      chrome.runtime.sendMessage({ type: 'checkPrice', id: h.id }, () => {
-        void chrome.runtime.lastError;
-        checking.delete(h.id);
-        render('holds');
-      });
-    });
-    check.disabled = checking.has(h.id);
-    return el('li', { class: 'row' + (due ? ' row-due' : '') },
-      el('div', { class: 'row-title', title: h.title }, h.title),
-      priceLine(h),
-      el('div', { class: 'row-meta' }, due ? `Your wait ended ${tsDate(h.dueAt)}. Still want it?` : `On hold until ${tsDate(h.dueAt)}`),
-      el('div', { class: 'row-actions' },
-        btn('Skip it', () => patchHold(h.id, { status: 'skipped' }), 'row-btn row-btn-main'),
-        link(h.url, 'Open on Amazon'),
-        due ? btn('Wait 1 more week', () => patchHold(h.id, { status: 'waiting', dueAt: Date.now() + 7 * L.DAY }))
-            : link(L.calendarUrl(h), 'Add to Google Calendar'),
-        check,
-        btn('I bought it', () => patchHold(h.id, { status: 'bought' }))));
+    const when = new Date(h.dueAt);
+    return el('li', { class: 'hold' + (due ? ' hold-due' : '') },
+      el('div', { class: 'hold-top' },
+        el('div', { class: 'date-tile', 'aria-hidden': 'true' },
+          el('b', {}, when.toLocaleDateString(undefined, { month: 'short' })), el('span', {}, String(when.getDate()))),
+        el('div', { class: 'hold-text' },
+          el('div', { class: 'hold-name', title: h.title }, h.title),
+          el('div', { class: 'hold-when', title: tsDate(h.dueAt) }, due ? `Your wait ended ${tsDate(h.dueAt)}. Still want it?` : `Decide ${L.untilText(h.dueAt)}`),
+          priceLine(h)),
+        h.price !== null && el('span', { class: 'hold-price' }, L.fmtMoney(h.symbol, h.price))),
+      el('div', { class: 'hold-main' },
+        btn('Skip it', () => patchHold(h.id, { status: 'skipped' }), 'btn-main'),
+        btn('I bought it', () => patchHold(h.id, { status: 'bought' }), 'btn-line')),
+      el('div', { class: 'hold-links' },
+        extLink(h.url, 'open', 'Open on Amazon'),
+        act('tag', checking.has(h.id) ? 'Checking...' : 'Check price', () => checkPrice(h), checking.has(h.id)),
+        due ? act('clock', 'Wait 1 more week', () => patchHold(h.id, { status: 'waiting', dueAt: Date.now() + 7 * L.DAY }))
+            : extLink(L.calendarUrl(h), 'calendar', 'Add to calendar')));
   }
+
+  const sumText = totals => Object.entries(totals).map(([sym, n]) => L.fmtMoney(sym, n)).join(' + ');
 
   async function renderHolds() {
     const { holds } = await getData();
     const s = L.holdsSummary(holds);
-    const totals = Object.entries(s.skippedTotals).map(([sym, n]) => L.fmtMoney(sym, n)).join(' + ');
+    const active = [...s.due, ...s.waiting];
+    const held = {};
+    for (const h of active) if (h.price !== null) held[h.symbol] = (held[h.symbol] || 0) + h.price;
+
+    const n = active.length;
+    $('holds-headline').textContent = !n ? 'Nothing on hold' : Object.keys(held).length ? `${sumText(held)} on hold` : `${n} on hold`;
+    $('holds-count').textContent = !n ? 'On an Amazon product page, click "Hold this for later".'
+      : s.due.length ? `${s.due.length === 1 ? '1 item is' : `${s.due.length} items are`} ready for a decision.`
+      : `${n === 1 ? "1 item you haven't" : `${n} items you haven't`} paid for.`;
     $('holds-summary').textContent = s.skippedCount
-      ? `You've skipped ${s.skippedCount} ${s.skippedCount === 1 ? 'item' : 'items'} worth ${totals}.`
+      ? `You've skipped ${s.skippedCount} ${s.skippedCount === 1 ? 'item' : 'items'} worth ${sumText(s.skippedTotals)}.`
       : 'Items you skip will be added up here.';
-    const list = $('holds-list');
-    list.replaceChildren(...[...s.due, ...s.waiting].map(holdRow));
-    if (!list.children.length) {
-      list.append(el('li', { class: 'empty-state' }, 'Nothing on hold. On an Amazon product page, click "Hold this for later".'));
-    }
+    $('holds-list').replaceChildren(...active.map(holdRow));
     const on = await chrome.permissions.contains({ permissions: ['notifications'] });
     $('reminders-row').style.display = on ? 'none' : '';
   }
@@ -105,16 +109,36 @@ globalThis.CartWatchViews = (() => {
   async function renderReturns() {
     const { orders, origin, symbol } = await getData();
     const s = L.returnsSummary(orders);
-    $('returns-pending-total').textContent = L.fmtMoney(symbol, s.pendingTotal);
+    const n = s.pending.length;
+    $('returns-headline').textContent = n ? `${L.fmtMoney(symbol, s.pendingTotal)} due back` : s.refunded.length ? 'No refunds due' : 'No returns found';
+    $('returns-sub').textContent = n ? `${n === 1 ? '1 return is' : `${n} returns are`} still waiting for a refund.`
+      : s.refunded.length ? 'Amazon has paid back every return we found.' : 'None in the months scanned so far.';
     $('returns-refunded-total').textContent = L.fmtMoney(symbol, s.refundedTotal);
     $('returns-link').href = `${origin}/your-returns`;
-    const orderLink = o => (o.id ? link(L.orderUrl(origin, o.id), 'View order') : null);
-    const row = (o, status, amount) => el('li', { class: 'row' },
-      el('div', { class: 'row-split' }, el('div', { class: 'row-title', title: orderName(o) }, orderName(o)), el('strong', {}, L.fmtMoney(symbol, amount))),
-      el('div', { class: 'row-split' }, el('div', { class: 'row-meta' }, `Ordered ${shortDate(o.date)}. ${status}`), orderLink(o)));
-    const fill = (id, rows, empty) => $(id).replaceChildren(...(rows.length ? rows : [el('li', { class: 'empty-state' }, empty)]));
-    fill('returns-pending', s.pending.map(o => row(o, 'Return started, no refund yet.', o.amount)), 'No returns waiting for a refund.');
-    fill('returns-refunded', s.refunded.map(o => row(o, !(o.refundedAmount > 0) ? 'Partly refunded. Amount not shown in the order list.' : o.refundedAmount >= o.amount ? 'Fully refunded.' : 'Partly refunded.', o.refundedAmount || 0)), 'No refunds found in the months scanned.');
+
+    const row = (o, status, amount) => el(o.id ? 'a' : 'div', {
+      class: 'item', ...(o.id && { href: L.orderUrl(origin, o.id), target: '_blank', rel: 'noopener', title: 'Open this order on Amazon' }),
+    }, categoryTile(o.productNames?.[0] || o.productName || ''),
+      el('span', { class: 'item-text' },
+        el('span', { class: 'item-name' }, orderName(o)),
+        el('span', { class: 'item-note' }, `${shortDate(o.date)}, ${status}`)),
+      amount !== null && el('span', { class: 'amount' }, L.fmtMoney(symbol, amount)),
+      o.id && icon('right', 14));
+
+    const nodes = [];
+    if (n) nodes.push(el('h2', { class: 'day' }, 'Waiting for a refund'), ...s.pending.map(o => row(o, 'return started', o.amount)));
+    let month = null;
+    for (const o of s.refunded) {
+      if (o.date.slice(0, 7) !== month) {
+        const label = new Date(`${o.date.slice(0, 7)}-01T00:00`).toLocaleDateString(undefined,
+          { month: 'long', year: o.date.startsWith(String(new Date().getFullYear())) ? undefined : 'numeric' });
+        nodes.push(el('h2', { class: 'day' }, month === null ? `Ordered in ${label}` : label));
+        month = o.date.slice(0, 7);
+      }
+      nodes.push(!(o.refundedAmount > 0) ? row(o, 'partly refunded, amount not shown', null)
+        : row(o, o.refundedAmount >= o.amount ? 'fully refunded' : 'partly refunded', o.refundedAmount));
+    }
+    $('returns-list').replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'empty' }, 'Returns and refunds will show up here after a scan.')]));
   }
 
   // --- Prices ---
@@ -125,31 +149,60 @@ globalThis.CartWatchViews = (() => {
   }
 
   function priceRow(i, origin, symbol) {
-    const pct = Math.round(i.changePct);
-    const change = i.quantityChanged ? el('span', { class: 'row-meta' }, 'Quantity may differ')
-      : pct === 0 ? el('span', { class: 'row-meta' }, 'No change')
-      : el('strong', { class: pct > 0 ? 'bad' : 'good' }, `${pct > 0 ? 'Up' : 'Down'} ${Math.abs(pct)}%`);
-    return el('li', { class: 'row' },
-      el('div', { class: 'row-split' }, el('div', { class: 'row-title', title: i.name }, i.name), change),
-      el('div', { class: 'row-meta' }, `${L.fmtMoney(symbol, i.first.amount)} in ${monthYear(i.first.date)}, ${L.fmtMoney(symbol, i.last.amount)} in ${monthYear(i.last.date)}. Bought ${i.count} times.`,
-        i.subscribed ? el('span', { class: 'sub-tag' }, 'Subscribe & Save') : null),
-      el('div', { class: 'row-actions' },
-        i.asin ? link(`${origin}/dp/${i.asin}`, 'Open on Amazon') : null,
-        link(L.similarSearchUrl(origin, i.name), 'Find substitutes'),
-        btn(i.subscribed ? 'Not Subscribe & Save' : 'Mark as Subscribe & Save', () => setSubscribed(i.key, !i.subscribed))));
+    const pct = Math.round(i.changePct), diff = i.last.amount - i.first.amount;
+    const dir = pct > 0 ? 'up' : pct < 0 ? 'down' : '';
+    const top = Math.max(i.first.amount, i.last.amount);
+    const sameMonth = i.first.date.slice(0, 7) === i.last.date.slice(0, 7);
+    const when = iso => (sameMonth ? shortDate(iso) : monthYear(iso));
+    const bar = (amount, cls) => { const b = el('i', { class: cls }); b.style.width = (amount / top) * 100 + '%'; return b; };
+    return el('li', { class: 'price' }, categoryTile(i.name),
+      el('div', { class: 'price-body' },
+        el('div', { class: 'price-line' },
+          el('span', { class: 'item-name', title: i.name }, i.name),
+          !i.quantityChanged && dir && el('span', { class: `price-change ${dir === 'up' ? 'bad' : 'good'}` }, `${dir === 'up' ? '+' : '-'}${L.fmtMoney(symbol, diff)}`)),
+        el('div', { class: 'price-line price-meta' },
+          el('span', {}, `Bought ${i.count} times`,
+            el('button', {
+              class: 'sub-toggle', 'aria-pressed': String(i.subscribed), title: i.subscribed ? 'Click if this is not a Subscribe & Save item' : 'Mark this as a Subscribe & Save item',
+              onclick: () => setSubscribed(i.key, !i.subscribed),
+            }, i.subscribed ? 'Subscribe & Save' : '+ Subscribe & Save')),
+          el('span', {}, i.quantityChanged ? 'Quantity may differ' : dir ? `${dir === 'up' ? 'Up' : 'Down'} ${Math.abs(pct)}%` : 'No change')),
+        el('div', { class: 'then-now' },
+          el('span', {}, when(i.first.date)), bar(i.first.amount, ''), el('span', {}, L.fmtMoney(symbol, i.first.amount)),
+          el('span', {}, when(i.last.date)), bar(i.last.amount, i.quantityChanged ? '' : dir), el('span', {}, L.fmtMoney(symbol, i.last.amount))),
+        el('div', { class: 'price-links' },
+          extLink(L.similarSearchUrl(origin, i.name), 'search', 'Find substitutes'),
+          i.asin && extLink(`${origin}/dp/${i.asin}`, 'open', 'Open on Amazon'))));
   }
+
+  let reviewing = false; // showing the set-aside items instead of the regular ones
 
   async function renderPrices() {
     const { orders, subs, origin, symbol } = await getData();
     const all = L.repeatItems(orders, subs);
+    const { regular, setAside } = L.splitUnlikely(all);
+    if (!setAside.length) reviewing = false;
+    $('prices-headline').textContent = {
+      up: 'Your regulars cost more', down: 'Your regulars cost less', steady: 'Prices are holding steady', none: 'No regulars yet',
+    }[L.priceDirection(regular)];
+
     // Read the controls after loading, so fast typing always shows the latest text.
-    const subsOnly = $('prices-subs').checked;
-    const items = L.filterItems(all, { query: $('prices-search').value, sort: $('prices-sort').value, subsOnly });
-    const empty = !all.length ? 'No repeat purchases found yet. Scan the last 12 months to look for them.'
-      : subsOnly && !all.some(i => i.subscribed) ? 'No Subscribe & Save items found yet. Scan the last 12 months, or untick the box and mark items yourself.'
+    const subsOnly = $('prices-subs').getAttribute('aria-pressed') === 'true';
+    const query = $('prices-search').value;
+    // A search looks through everything, so a set-aside item can still be found.
+    const pool = query.trim() ? all : reviewing ? setAside : regular;
+    const items = L.filterItems(pool, { query, sort: $('prices-sort').value, subsOnly });
+
+    $('prices-aside').hidden = !setAside.length || !!query.trim();
+    const count = `${setAside.length} ${setAside.length === 1 ? 'item' : 'items'} set aside.`;
+    $('prices-aside-text').replaceChildren(el('strong', {}, count),
+      reviewing ? ' These are probably a different size or count, or a gift card reload.' : ' The jumps look too big to be real prices.');
+    $('prices-review').textContent = reviewing ? 'Done' : 'Review';
+
+    const empty = !all.length ? 'Nothing bought more than once yet. Click Scan 12 months to look further back.'
+      : subsOnly && !all.some(i => i.subscribed) ? 'No Subscribe & Save items found yet. Click Scan 12 months, or turn this filter off and mark items yourself.'
       : 'No items match.';
-    $('prices-list').replaceChildren(...(items.length ? items.map(i => priceRow(i, origin, symbol)) : [el('li', { class: 'empty-state' }, empty)]));
-    $('prices-count').textContent = items.length;
+    $('prices-list').replaceChildren(...(items.length ? items.map(i => priceRow(i, origin, symbol)) : [el('li', { class: 'empty' }, empty)]));
     $('subs-link').href = `${origin}/auto-deliveries`;
   }
 
@@ -242,24 +295,23 @@ globalThis.CartWatchViews = (() => {
     requestScan = opts.requestScan;
     initExport();
     initSettings();
-    for (const id of ['export-overlay', 'settings-overlay']) {
-      const close = () => { $(id).style.display = 'none'; };
-      $(id).addEventListener('click', e => { if (e.target === $(id)) close(); });
-      $(id).querySelector('.help-close').addEventListener('click', close);
-    }
     $('reminders-btn').addEventListener('click', async () => {
       await chrome.permissions.request({ permissions: ['notifications'] });
       renderHolds();
     });
     $('prices-search').addEventListener('input', renderPrices);
     $('prices-sort').addEventListener('change', renderPrices);
-    $('prices-subs').addEventListener('change', renderPrices);
+    $('prices-subs').addEventListener('click', e => {
+      e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true'));
+      renderPrices();
+    });
+    $('prices-review').addEventListener('click', () => { reviewing = !reviewing; renderPrices(); });
     $('prices-scan').addEventListener('click', () => {
       requestScan({ startMonth: L.offsetMonth(thisMonth(), -12), targetMonth: thisMonth(), force: true });
     });
   }
 
-  // What "Update Amazon Orders" should read while one of these tabs is open.
+  // What "Update orders" should read while one of these tabs is open.
   async function scanRange(tab) {
     const { orders } = await getData();
     if (tab === 'returns') {

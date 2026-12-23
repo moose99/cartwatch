@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-  <rect width="16" height="16" rx="3" fill="#37475a"/>
+  <rect width="16" height="16" rx="3" fill="#123B33"/>
   <!-- orange budget bar inside cart basket -->
-  <rect x="7" y="8" width="6" height="2" rx="1" fill="#FF9900"/>
+  <rect x="7" y="8" width="6" height="2" rx="1" fill="#FFB02E"/>
   <!-- cart: handle, arm, basket outline -->
   <path d="M2 5 L5 5 L7 10 L13 10 L14 6 L7 6"
         fill="none" stroke="white" stroke-width="1.5"

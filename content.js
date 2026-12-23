@@ -244,7 +244,7 @@
   function updateBanner(status) {
     const b = getBanner();
     if (status.phase === 'orders') {
-      b.textContent = `Budget Tracker: scanning orders... (${status.scanned} saved)`;
+      b.textContent = `CartWatch: reading your orders... (${status.scanned} so far)`;
     }
   }
 
@@ -255,7 +255,7 @@
       b.id = 'abt-banner';
       b.style.cssText = [
         'position:fixed', 'top:0', 'left:50%', 'transform:translateX(-50%)',
-        'background:#232f3e', 'color:#fff', 'padding:8px 18px', 'border-radius:0 0 8px 8px',
+        'background:#123B33', 'color:#fff', 'padding:8px 18px', 'border-radius:0 0 8px 8px',
         'font:14px/1.4 Arial,sans-serif', 'z-index:99999', 'box-shadow:0 2px 8px rgba(0,0,0,.4)'
       ].join(';');
       document.body.appendChild(b);

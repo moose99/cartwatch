@@ -54,5 +54,5 @@ CartWatch is an independent project and is not affiliated with Amazon.
 
 1. Try the branch on real Amazon pages (see README).
 2. Merge to `main` first, so the updated privacy policy is live.
-3. Take new screenshots. The current ones don't show the strip, pause or holds.
+3. Take new screenshots and update the promo images. The current ones show the old navy look, without the strip, pause or holds. Use made-up orders, not real ones.
 4. Zip without `tests/`, `tools/`, `docs/` and `.claude/`.

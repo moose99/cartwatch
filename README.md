@@ -12,6 +12,7 @@ Chrome MV3 extension that tracks Amazon spending against a monthly budget and pa
 - `page.js` - Injected into Amazon pages; budget strip and the pause at Buy Now and checkout
 - `content.js` - Injected into order-list pages; scrapes order cards and sends data to background
 - `popup.js` / `popup.html` / `popup.css` - UI: budget progress bar, order list, recipient and payment filters, trends
+- `ui.js` - Icons, category tiles, budget bars and dropdown menus for the window
 - `views.js` - Holds, Returns and Prices tabs, plus the Export and Settings windows
 - `tools/capture-layout.js` - Console script that saves an Amazon page's layout with personal text blanked out
 - `gen-icons.js` - One-off icon generation utility
@@ -25,6 +26,10 @@ See privacy policy for details:
 https://moose99.github.io/cartwatch/privacy-policy.html
 
 See the source for implementation details.
+
+## Look and feel
+
+The window's colors are the variables at the top of `popup.css`. The strip and dialogs on Amazon have their own copy at the top of `CSS` in `page.js`. Fonts are bundled in `fonts/` under the SIL Open Font License.
 
 ## Trying a local copy
 

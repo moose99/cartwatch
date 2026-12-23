@@ -205,6 +205,22 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return sort === 'name' ? out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })) : out;
   }
 
+  // Jumps too big to be a real price change: more than three times up or down is
+  // usually another size or count. Gift card reloads are any amount you choose.
+  const isReload = name => /\b(?:amazon balance|gift card|egift|reload)\b/i.test(name);
+  function splitUnlikely(items) {
+    const odd = i => { const r = 1 + i.changePct / 100; return r > 3 || r < 1 / 3 || isReload(i.name); };
+    return { regular: items.filter(i => !odd(i)), setAside: items.filter(odd) };
+  }
+
+  // Which way prices are moving overall: 'up', 'down', 'steady' or 'none'.
+  function priceDirection(items) {
+    if (!items.length) return 'none';
+    const moved = items.filter(i => !i.quantityChanged && Math.abs(i.changePct) >= 1);
+    const up = moved.filter(i => i.changePct > 0).length, down = moved.length - up;
+    return up > down ? 'up' : down > up ? 'down' : 'steady';
+  }
+
   // --- Categories ---
 
   // Amazon's order list has no categories, so this guesses from the product name.
@@ -212,23 +228,23 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   const CATEGORY_RULES = [
     ['Pets', 'dogs?|cats?|kitten|puppy|feline|canine|pets?|kibble|litter|friskies|purina|iams|greenies|milk-bone|catnip|aquarium'],
     ['Baby', 'baby|babies|diapers?|toddler|infant|pacifier|stroller'],
-    ['Gift cards', 'gift cards?|egift'],
+    ['Gift cards', 'gift cards?|egift|amazon balance'],
     ['Flowers & gifts', 'bouquets?|flowers?|greeting cards?|gift wrap|gift bags?'],
-    ['Health', 'vitamins?|supplements?|probiotics?|glucosamine|gummies|sudafed|ibuprofen|acetaminophen|aspirin|allergy|antacid|bandages?|first aid|sinus|congestion|cold and flu|melatonin|collagen|creatine|magnesium|fish oil|omega-3|thermometer|pain relief|capsules|softgels'],
+    ['Health', 'vitamins?|supplements?|probiotics?|glucosamine|gummies|sudafed|ibuprofen|acetaminophen|aspirin|allergy|antacid|bandages?|first aid|sinus|congestion|cold and flu|melatonin|collagen|creatine|magnesium|fish oil|omega-3|thermometer|pain relief|capsules|softgels|reading glasses|eyeglasses|contact lens'],
     ['Beauty & personal care', 'lipsticks?|lip balm|mascara|makeup|cosmetics?|sunscreens?|spf|moisturizers?|lotion|serum|skincare|skin care|dermaceuticals|cleanser|exfoliat\\w*|beauty|shampoo|conditioner|body wash|bar soap|deodorant|toothpaste|toothbrush\\w*|floss|mouthwash|razors?|shav\\w+|spa|hair|nail polish|perfume|cologne|beeswax|shea butter|almond oil|jojoba|essential oils?|carrier oil|cotton swabs'],
     ['Household supplies', 'dishwasher|detergent|laundry|paper towels?|toilet paper|bath tissue|facial tissues?|trash bags?|garbage bags?|cleaners?|cleaning|disinfect\\w*|sponges?|dish soap|hand soap|bleach|fabric softener|dryer sheets|foil|plastic wrap|zipper bags|storage bags|napkins|batteries|light bulbs?'],
-    ['Clothing & shoes', 'shirts?|t-shirts?|pants|sweatpants|sweatshirts?|sweaters?|leggings|joggers?|shorts|jeans|socks?|shoes?|sneakers?|boots?|sandals|slippers|jackets?|coats?|hoodies?|dress|dresses|skirts?|bras?|underwear|boxers?|briefs|gloves|hats?|beanie|scarf|belts?|fleece|swimsuits?|pajamas'],
+    ['Clothing & shoes', 'shirts?|t-shirts?|pants|sweatpants|sweatshirts?|sweaters?|leggings|joggers?|shorts|jeans|socks?|shoes?|sneakers?|boots?|sandals|slippers|jackets?|coats?|hoodies?|dress|dresses|skirts?|bras?|underwear|boxers?|briefs|gloves|hats?|beanie|scarf|belts?|mittens?|(?<!apple )watch|sunglasses|handbags?|wallets?|fleece|swimsuits?|pajamas'],
     ['Kitchen', 'cookware|skillet|frying pan|saucepan|cutting boards?|knives|knife|blenders?|air fryer|coffee maker|espresso machine|kettle|mugs?|tumblers?|water bottles?|bakeware|spatulas?|measuring cups?|food storage|kitchen|can opener|toaster'],
     ['Groceries', 'coffee|tea|snacks?|popcorn|chips|crackers|cookies|chocolate|candy|cereal|oatmeal|granola|protein|pasta|rice|beans|sauce|soup|broth|spices?|seasoning|salt|sugar|agave|honey|syrup|flour|olive oil|avocado oil|coconut oil|vinegar|nuts|almonds|cashews|peanuts?|peanut butter|sparkling|la croix|soda|juice|drink mix|electrolytes?|milk|cheese|gluten free|keto|gum|jerky|tuna|whole foods|amazon fresh'],
-    ['Electronics', 'usb|usb-c|hdmi|chargers?|charging|cables?|adapters?|bluetooth|wireless|earbuds|headphones?|speakers?|monitors?|keyboards?|mouse|laptops?|tablets?|ipad|iphone|phone case|screen protector|ssd|hard drive|memory card|routers?|wi-?fi|webcams?|cameras?|smart plug|echo dot|kindle|fire tv|printers?|power bank|hubs?'],
-    ['Office & school', 'pens?|pencils?|notebooks?|envelopes?|printer paper|ink cartridges?|toner|staplers?|folders?|binders?|sticky notes|labels?|markers|desk|calendar|planner'],
+    ['Electronics', 'macbook|imac|chromebook|airpods|apple watch|smart ?watch|gopro|kindle|usb|usb-c|hdmi|chargers?|charging|cables?|adapters?|bluetooth|wireless|earbuds|headphones?|speakers?|monitors?|keyboards?|mouse|laptops?|tablets?|ipad|iphone|phone case|screen protector|ssd|hard drive|memory card|routers?|wi-?fi|webcams?|cameras?|smart plug|echo dot|fire tv|printers?|power bank|hubs?'],
+    ['Office & school', 'pens?|pencils?|(?:bubble |poly |kraft )?mailers?|shipping boxes|packing tape|notebooks?|envelopes?|printer paper|ink cartridges?|toner|staplers?|folders?|binders?|sticky notes|labels?|markers|calendar|planner'],
     ['Automotive', 'car|automotive|tires?|motor oil|wiper blades?|windshield|dash cam|license plate|floor mats|ev charger|jump starter'],
     ['Garden & outdoor', 'garden|plants?|seeds?|fertilizer|hose|lawn|patio|bird feeder|bird seed|weed|potting|planter|pool|grill|outdoor|insect|mosquito'],
     ['Tools & home improvement', 'drills?|screws?|screwdriver|wrench|pliers|hammer|saw|sandpaper|paint|caulk|sealants?|sealer|grout|adhesive|epoxy|duct tape|faucet|plumbing|electrical|hinges?|brackets?|anchors|tools?|hardware|ladder|thermostat|smoke detector|drywall|tiles?'],
     ['Sports & fitness', 'yoga|dumbbells?|kettlebells?|resistance bands?|fitness|workout|exercise|gym|bikes?|bicycle|cycling|running|camping|hiking|tent|boxing|foam roller|golf|tennis|pickleball|fishing|swim'],
     ['Toys & games', 'toys?|lego|puzzles?|board games?|card games?|dolls?|video games?|nintendo|playstation|xbox|playing cards'],
     ['Books & media', 'paperback|hardcover|books?|novel|cookbook|blu-ray|dvd|vinyl record'],
-    ['Home', 'pillows?|pillowcases?|sheets?|blankets?|comforter|duvet|mattress|towels?|curtains?|rugs?|lamps?|candles?|shelf|shelves|organizers?|storage|baskets?|hangers?|shower|bathroom|bath|furniture|chairs?|tables?|frames?|vases?|clocks?|mirrors?|humidifier|air.purifier|purifier|vacuum|fans?|heater|filters?|decor'],
+    ['Home', 'pillows?|pillowcases?|sheets?|blankets?|comforter|duvet|mattress|towels?|curtains?|rugs?|lamps?|candles?|shelf|shelves|organizers?|storage|baskets?|hangers?|shower|bathroom|bath|furniture|desks?|chairs?|tables?|frames?|vases?|clocks?|mirrors?|humidifier|air.purifier|purifier|vacuum|fans?|heater|filters?|decor'],
   ].map(([name, words]) => [name, new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu')]);
 
   function categorize(name) {
@@ -290,6 +306,37 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
       }
     }
     return null;
+  }
+
+  // --- Wording and bars ---
+
+  function fmtWhole(symbol, n) {
+    return symbol + Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  // "today", "tomorrow", "in 5 days", "in 2 weeks", "in 1 month"
+  function untilText(dueAt, now = Date.now()) {
+    const day = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+    const n = Math.round((day(dueAt) - day(now)) / DAY);
+    if (n <= 0) return 'today';
+    if (n === 1) return 'tomorrow';
+    if (n === 30) return 'in 1 month';
+    if (n % 7 === 0) return n === 7 ? 'in 1 week' : `in ${n / 7} weeks`;
+    return `in ${n} days`;
+  }
+
+  // Splits a budget bar into parts that add up to 100. The parts are what the money
+  // is: within budget, over budget, and (when pausing) the purchase in question.
+  function budgetParts(spent, budget, amount = 0) {
+    const total = Math.max(budget, spent + amount) || 1;
+    const within = Math.min(spent, budget), over = Math.max(0, spent - budget);
+    const buyWithin = Math.min(amount, Math.max(0, budget - spent));
+    return [
+      { kind: 'within', value: within },
+      { kind: 'over', value: over },
+      { kind: 'buy', value: over > 0 ? amount : buyWithin },
+      { kind: 'buyOver', value: over > 0 ? 0 : amount - buyWithin },
+    ].filter(p => p.value > 0).map(p => ({ ...p, pct: (p.value / total) * 100 }));
   }
 
   // --- Pausing and holds ---
@@ -425,7 +472,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     monthKey, monthIsFresh, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
-    categorize, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
+    categorize, splitUnlikely, priceDirection, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();
 

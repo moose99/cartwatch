@@ -160,23 +160,24 @@ test('export escapes commas, quotes and formulas, and keeps to the range', () =>
 
 test('categories are guessed from names', () => {
   const cases = {
-    'e.l.f. O Face Satin Lipstick, Richly Pigmented': 'Beauty & personal care',
-    "Orville Redenbacher's Popcorn Oil, Butter Flavor": 'Groceries',
-    'Shower Caddy Hanging Adjustable Shelf': 'Home',
-    'Joint Support Gummies - Glucosamine': 'Health',
-    'Miracle Sealants 511 Impregnator Advanced': 'Tools & home improvement',
-    'Hemp Calming Chews for Dogs - Advanced': 'Pets',
-    'La Croix, Water Sparkling Pure, 12 Fl Oz': 'Groceries',
-    'X WING Wide Bike Seat Cover Padded': 'Sports & fitness',
-    'EltaMD UV Clear Tinted Face Sunscreen': 'Beauty & personal care',
-    'Sudafed PE Sinus Congestion Day + Night': 'Health',
-    'GoveeLife Air-Purifier Replacement Filter': 'Home',
-    'velona Sweet Almond Oil - 64 Fl Oz': 'Beauty & personal care',
-    'CRZ YOGA Cotton Fleece Lined Sweatpants': 'Clothing & shoes',
-    'Cascade Platinum Plus Dishwasher Pods': 'Household supplies',
-    'Greenies Feline Veterinarian-Recommended Treats': 'Pets',
-    'Dove Beauty Bar Soap Shea Butter': 'Beauty & personal care',
-    'Benchmark Bouquets - Joyful Wishes': 'Flowers & gifts',
+    'Acme Satin Lipstick, Rose': 'Beauty & personal care',
+    'Acme Popcorn Oil, Butter Flavor': 'Groceries',
+    'Hanging Shower Organizer': 'Home',
+    'Vitamin Gummies, 90 Count': 'Health',
+    'Acme Stone Sealer 511': 'Tools & home improvement',
+    'Calming Chews for Dogs': 'Pets',
+    'Water, Sparkling, 12 Fl Oz': 'Groceries',
+    'Wide Bike Seat Cover': 'Sports & fitness',
+    'Face Sunscreen SPF 40': 'Beauty & personal care',
+    'Replacement Filter for Air-Purifier': 'Home',
+    'Sweet Almond Oil, 16 Fl Oz': 'Beauty & personal care',
+    'Yoga Cotton Fleece Lined Sweatpants': 'Clothing & shoes',
+    'Dishwasher Pods, 60 Count': 'Household supplies',
+    'Beauty Bar Soap with Shea Butter': 'Beauty & personal care',
+    'Flower Bouquet, Mixed': 'Flowers & gifts',
+    'Acme Laptop 14 inch': 'Electronics',
+    'Acme Smartwatch': 'Electronics',
+    "Acme Men's Wrist Watch": 'Clothing & shoes',
     'Scarlet Carpet Zqx': 'Other',
   };
   for (const [name, want] of Object.entries(cases)) assert.equal(L.categorize(name), want, name);
@@ -200,4 +201,41 @@ test('frequent items can be searched, sorted and limited to Subscribe & Save', (
   assert.equal(names({ query: 'food zes' }), '1');
   assert.equal(names({ subsOnly: true }), '1');
   assert.equal(names({ subsOnly: true }, { B000000001: false, B000000002: true }), '2');
+});
+
+test('unlikely price jumps and gift card reloads are set aside', () => {
+  const item = (name, changePct) => ({ name, changePct });
+  const { regular, setAside } = L.splitUnlikely([
+    item('Sparkling water', 131), item('Gift bags', 3157), item('Air filter', 675), item('Gift card reload', 0), item('Soap', -80),
+  ]);
+  assert.deepEqual(regular.map(i => i.name), ['Sparkling water']);
+  assert.equal(setAside.length, 4);
+});
+
+test('price direction follows most items', () => {
+  const i = (changePct, quantityChanged = false) => ({ changePct, quantityChanged });
+  assert.equal(L.priceDirection([i(20), i(5), i(-3)]), 'up');
+  assert.equal(L.priceDirection([i(-20), i(0)]), 'down');
+  assert.equal(L.priceDirection([i(0), i(100, true)]), 'steady');
+  assert.equal(L.priceDirection([]), 'none');
+});
+
+test('decision dates read naturally', () => {
+  const now = new Date(2026, 11, 22, 21).getTime(), at = d => new Date(2026, 11, 22 + d, 9).getTime();
+  assert.deepEqual([0, 1, 2, 7, 14, 30, 10].map(d => L.untilText(at(d), now)),
+    ['today', 'tomorrow', 'in 2 days', 'in 1 week', 'in 2 weeks', 'in 1 month', 'in 10 days']);
+});
+
+test('budget bar parts', () => {
+  const kinds = (...a) => L.budgetParts(...a).map(p => `${p.kind} ${Math.round(p.value)} ${Math.round(p.pct)}`);
+  assert.deepEqual(kinds(400, 1000), ['within 400 40']);
+  assert.deepEqual(kinds(1926.64, 1000), ['within 1000 52', 'over 927 48']);
+  assert.deepEqual(kinds(1926.64, 1000, 262.4), ['within 1000 46', 'over 927 42', 'buy 262 12']);
+  assert.deepEqual(kinds(400, 1000, 100), ['within 400 40', 'buy 100 10']);
+  assert.deepEqual(kinds(900, 1000, 300), ['within 900 75', 'buy 100 8', 'buyOver 200 17']);
+});
+
+test('mittens and mailers have a category', () => {
+  assert.equal(L.categorize('Acme Knit Mittens'), 'Clothing & shoes');
+  assert.equal(L.categorize('Kraft Bubble Mailers, 25 Pack'), 'Office & school');
 });
