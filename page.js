@@ -9,12 +9,7 @@
 
   const BUY_NOW = '#buy-now-button, #buyNow';
   const CHECKOUT = '[name="proceedToRetailCheckout"], #sc-buy-box-ptc-button';
-  const PRICE_SELECTORS = [
-    '#corePriceDisplay_desktop_feature_div .a-price .a-offscreen',
-    '#corePrice_feature_div .a-price .a-offscreen',
-    '#corePrice_desktop .a-price .a-offscreen',
-    '#price_inside_buybox',
-  ];
+  const PRICE_BLOCKS = ['#corePriceDisplay_desktop_feature_div', '#corePrice_feature_div', '#corePrice_desktop'];
   const HOLD_CHOICES = [[2, '2 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']];
   const symbol = L.ORIGINS[origin].symbol;
   const money = n => L.fmtMoney(symbol, n);
@@ -53,15 +48,24 @@
 
   // --- Reading the page ---
 
+  // The live price. a-text-price marks crossed-out list prices and per-ounce prices.
+  function readPrice() {
+    for (const sel of PRICE_BLOCKS) {
+      for (const n of document.querySelectorAll(`${sel} .a-price:not(.a-text-price):not([data-a-strike="true"])`)) {
+        const shown = L.parseAmount(n.querySelector('.a-offscreen')?.textContent);
+        if (shown !== null) return shown;
+        const whole = L.parseAmount(n.querySelector('.a-price-whole')?.textContent);
+        if (whole !== null) return whole + (parseInt(n.querySelector('.a-price-fraction')?.textContent, 10) || 0) / 100;
+      }
+    }
+    return L.parseAmount(document.querySelector('#price_inside_buybox')?.textContent);
+  }
+
   function readProduct() {
     const asin = L.asinFromUrl(location.pathname) || document.querySelector('input#ASIN')?.value || null;
     const title = document.querySelector('#productTitle')?.textContent.trim();
     if (!asin || !title) return null;
-    let price = null;
-    for (const sel of PRICE_SELECTORS) {
-      price = L.parseAmount(document.querySelector(sel)?.textContent);
-      if (price !== null) break;
-    }
+    const price = readPrice();
     const qty = parseInt(document.querySelector('select#quantity')?.value, 10) || 1;
     return { asin, title, price, total: price === null ? null : price * qty };
   }

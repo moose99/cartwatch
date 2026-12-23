@@ -265,13 +265,29 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   }
 
   // Reads the main price out of a product page's HTML (the service worker has no DOM).
+  // Skips crossed-out list prices and per-ounce prices, which Amazon marks as
+  // a-text-price. The live price is sometimes only drawn as separate dollars and cents.
   function parsePriceFromHtml(html) {
     const blocks = ['corePriceDisplay_desktop_feature_div', 'corePrice_feature_div', 'corePrice_desktop', 'price_inside_buybox'];
+    const money = /(?:[$£₹]|&#8377;|&pound;)\s*(\d[\d,]*(?:\.\d{1,2})?)/;
+    const num = t => parseFloat(t.replace(/,/g, ''));
     for (const id of blocks) {
       const at = html.indexOf(`id="${id}"`);
       if (at === -1) continue;
-      const m = html.slice(at, at + 6000).match(/>\s*(?:&nbsp;|\s)*(?:[$£₹]|&#8377;|&pound;)\s*(\d[\d,]*(?:\.\d{1,2})?)\s*</);
-      if (m) return parseFloat(m[1].replace(/,/g, ''));
+      const block = html.slice(at, at + 8000);
+      const tags = [...block.matchAll(/<span\b[^>]*\bclass="([^"]*)"[^>]*>/g)].filter(t => t[1].split(/\s+/).includes('a-price'));
+      if (!tags.length) {
+        const m = block.slice(0, 400).match(money);
+        if (m) return num(m[1]);
+      }
+      for (let i = 0; i < tags.length; i++) {
+        if (/\ba-text-price\b/.test(tags[i][1]) || /data-a-strike="true"/.test(tags[i][0])) continue;
+        const part = block.slice(tags[i].index, tags[i + 1]?.index);
+        const off = part.match(/a-offscreen"[^>]*>([^<]*)</)?.[1].match(money);
+        if (off) return num(off[1]);
+        const whole = part.match(/a-price-whole"[^>]*>\s*(\d[\d,]*)/);
+        if (whole) return num(`${whole[1]}.${part.match(/a-price-fraction"[^>]*>\s*(\d+)/)?.[1] || '0'}`);
+      }
     }
     return null;
   }

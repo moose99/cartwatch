@@ -95,6 +95,25 @@ test('product page price is read from the main price block', () => {
   const html = '<span class="a-offscreen">$99.99</span><div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">$1,024.50</span></span></div>';
   assert.equal(L.parsePriceFromHtml(html), 1024.5);
   assert.equal(L.parsePriceFromHtml('<title>Robot Check</title>'), null);
+  const list = '<span class="a-price a-text-price" data-a-strike="true"><span class="a-offscreen">$49.99</span></span>';
+  const live = '<span class="a-price priceToPay"><span class="a-offscreen">$35.00</span></span>';
+  const split = '<span class="a-price priceToPay"><span class="a-offscreen"> </span><span><span class="a-price-symbol">$</span><span class="a-price-whole">1,035<span class="a-price-decimal">.</span></span><span class="a-price-fraction">49</span></span></span>';
+  const block = inner => `<div id="corePriceDisplay_desktop_feature_div">${inner}</div>`;
+  assert.equal(L.parsePriceFromHtml(block(list + live)), 35, 'list price first');
+  assert.equal(L.parsePriceFromHtml(block(split + list)), 1035.49, 'price drawn in pieces');
+  assert.equal(L.parsePriceFromHtml(block(list)), null, 'only a list price');
+});
+
+test('price is read correctly from real Amazon markup with a list price', () => {
+  // Trimmed from a product page saved in December 2026: $262.40, list price $275.00.
+  // The live price's own label is blank there, so the crossed-out one used to be read.
+  const html = `<div id="corePriceDisplay_desktop_feature_div" class="celwidget">
+    <span class="aok-offscreen"> $262.40 with 5 percent savings </span>
+    <span aria-hidden="true" class="a-size-large a-color-price savingsPercentage">-5%</span>
+    <span class="a-price aok-align-center reinventPricePriceToPayMargin priceToPay apex-pricetopay-value" data-a-size="xl" data-a-color="base"><span class="a-offscreen"> </span><span aria-hidden="true"><span class="a-price-symbol">$</span><span class="a-price-whole">262<span class="a-price-decimal">.</span></span><span class="a-price-fraction">40</span></span></span>
+    <span class="a-size-small aok-offscreen">List Price: $275.00</span>
+    <span class="a-price a-text-price apex-basisprice-value" data-a-size="s" data-a-strike="true" data-a-color="secondary"><span class="a-offscreen">$275.00</span><span aria-hidden="true">$275.00</span></span></div>`;
+  assert.equal(L.parsePriceFromHtml(html), 262.4);
 });
 
 test('when to pause', () => {
