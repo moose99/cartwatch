@@ -73,8 +73,8 @@ const srv = https
   })
   .listen(8443);
 (async () => {
-  fs.rmSync('prof', { recursive: true, force: true });
-  const ctx = await chromium.launchPersistentContext('prof', {
+  fs.rmSync(OUT + '/profile-ba', { recursive: true, force: true });
+  const ctx = await chromium.launchPersistentContext(OUT + '/profile-ba', {
     timeout: 30000,
     channel: 'chromium',
     headless: true,
