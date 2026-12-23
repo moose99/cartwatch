@@ -247,7 +247,7 @@
       return null;
     }
     if (fullRefundIndicator || cancelled) refundedAmount = amount || 0;
-    return { id, date, amount: amount || 0, productName, productNames, asins, shipTo, paymentMethod, refundedAmount, refundComplete: fullRefundIndicator, refundUnknown, cancelled, returnStarted, subscribeSave };
+    return { id, date, amount: amount || 0, totalMissing: !totalText, productName, productNames, asins, shipTo, paymentMethod, refundedAmount, refundComplete: fullRefundIndicator, refundUnknown, cancelled, returnStarted, subscribeSave };
   }
 
   function getTotalCount() {

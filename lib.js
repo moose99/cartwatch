@@ -60,6 +60,9 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return sum;
   }
 
+  // Money counts when it leaves the user's bank or card. Amazon shows $0.00 when a gift
+  // card balance or points covered the whole order; a reload counts when it is bought.
+  const isFreeOfCharge = o => !o.cancelled && !o.totalMissing && o.amount === 0;
   const netAmount = o => Math.max(0, (o.amount || 0) - (o.refundedAmount || 0));
 
   function budgetSummary(orders, budget, now = new Date()) {
@@ -466,6 +469,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     if (isReturnPending(o)) return 'Return in progress';
     if (o.refundUnknown && !(o.refundedAmount > 0)) return 'Partly refunded, amount not shown by Amazon';
     if (o.refundedAmount > 0) return o.refundedAmount >= o.amount ? 'Refunded' : 'Partly refunded';
+    if (isFreeOfCharge(o)) return 'Nothing charged to card';
     return '';
   }
 
@@ -520,7 +524,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   return {
     DAY, ORIGINS, DEFAULT_SETTINGS,
-    ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, netAmount, budgetSummary,
+    ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,

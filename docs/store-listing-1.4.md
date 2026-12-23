@@ -39,6 +39,7 @@ PRIVATE
 
 GOOD TO KNOW
 • Works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.
+• Money counts when it leaves your bank or card. Balance reloads count when you buy them; purchases paid with your balance, a gift card or points count as $0.
 • You're always in control: change the $25 minimum or turn off the pause in Settings.
 • Supports amazon.com, amazon.co.uk, amazon.ca, amazon.com.au and amazon.in.
 

@@ -298,6 +298,10 @@
     if (o.refundUnknown) {
       return { text: 'Partly refunded', tone: '', title: "Some items were refunded, but Amazon's order list doesn't show how much. The full order still counts toward your budget." };
     }
+    if (o.totalMissing) return { text: 'No total shown by Amazon yet', tone: '' };
+    if (L.isFreeOfCharge(o)) {
+      return { text: 'Nothing charged to your card', tone: '', title: 'Paid with your Amazon balance, a gift card or points. Balance reloads count on the day you buy them.' };
+    }
     return null;
   }
 

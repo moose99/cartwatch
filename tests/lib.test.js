@@ -290,3 +290,10 @@ test('scan progress counts months and never goes backward', () => {
   const one = L.scanProgress({ start: '2026-12', target: '2026-12', partStart: '2026-12', partTarget: '2026-12', oldest: '2026-12-12' }, now);
   assert.deepEqual([one.month, one.of, Math.round(one.pct)], [1, 1, 51]);
 });
+
+test('orders covered by a balance or points are named, not mistaken for free or unread ones', () => {
+  assert.equal(L.isFreeOfCharge({ amount: 0 }), true);
+  assert.equal(L.isFreeOfCharge({ amount: 0, cancelled: true }), false);
+  assert.equal(L.isFreeOfCharge({ amount: 0, totalMissing: true }), false);
+  assert.equal(L.isFreeOfCharge({ amount: 5 }), false);
+});
