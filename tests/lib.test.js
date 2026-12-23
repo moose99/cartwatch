@@ -117,12 +117,12 @@ test('price is read correctly from real Amazon markup with a list price', () => 
 });
 
 test('when to pause', () => {
-  const settings = L.DEFAULT_SETTINGS, summary = { budget: 400, remaining: 15 };
-  const pause = o => L.shouldPause({ settings, summary: null, ...o });
+  const settings = L.DEFAULT_SETTINGS;
+  const pause = o => L.shouldPause({ settings, ...o });
   assert.equal(pause({ price: 10 }), false);
   assert.equal(pause({ price: 25 }), true);
   assert.equal(pause({ price: null }), true);
-  assert.equal(pause({ price: 20, summary }), true);
+  assert.equal(pause({ price: 24.99 }), false); // small purchases never pause, even over budget
   assert.equal(pause({ price: 500, hold: { status: 'due' } }), false);
   assert.equal(pause({ price: 5, hold: { status: 'waiting' } }), true);
   assert.equal(pause({ price: 500, settings: { ...settings, pause: false } }), false);

@@ -301,7 +301,8 @@
       const items = checkout ? readCartItems() : [];
       const amount = buy ? (product?.total ?? null) : readCartTotal(checkout, items);
       const hold = product && L.activeHold(state.holds, product.asin);
-      if (!L.shouldPause({ settings: state.settings, price: amount, summary: state.summary, hold })) {
+      // A cart holding something you chose to wait on pauses too, however small the total.
+      if (!L.shouldPause({ settings: state.settings, price: amount, hold: hold || waitingIn(items)[0] })) {
         if (hold) markBought([product.asin]);
         return;
       }
@@ -347,6 +348,13 @@
     if (hold) body.append(el('p', { class: 'note' }, `You put this on hold until ${prettyDate(L.ymd(new Date(hold.dueAt)))}.`));
     else if (kind === 'hold') body.append(el('p', { class: 'note' }, ...(bought || []), `${bought ? ' ' : ''}When the wait is over, CartWatch will ask if you still want it.`));
     else if (bought) body.append(el('p', { class: 'note' }, ...bought));
+
+    const waiting = kind === 'cart' ? waitingIn(items) : [];
+    if (waiting.length) {
+      body.append(el('p', { class: 'note' }, waiting.length === 1
+        ? `This cart has an item on hold until ${prettyDate(L.ymd(new Date(waiting[0].dueAt)))}: ${waiting[0].title}`
+        : `This cart has ${waiting.length} items you put on hold.`));
+    }
 
     let focusTarget;
     if (kind !== 'hold') {
@@ -445,6 +453,8 @@
     bypass = true;
     try { target.click(); } finally { bypass = false; }
   }
+
+  const waitingIn = items => items.map(i => L.activeHold(state.holds, i.asin)).filter(h => h?.status === 'waiting');
 
   function addHolds(products, days) {
     updateHolds(holds => [...holds, ...products.map(p => L.makeHold({ ...p, symbol, origin, days }))]);

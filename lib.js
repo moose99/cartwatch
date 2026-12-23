@@ -16,7 +16,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   const DEFAULT_SETTINGS = {
     strip: true,        // show the budget strip on Amazon pages
     pause: true,        // pause at Buy Now and Proceed to checkout
-    pauseMin: 25,       // only pause at or above this price (or when it breaks the budget)
+    pauseMin: 25,       // only pause at or above this price, over budget or not
     pauseSeconds: 10,   // wait before "Buy anyway" can be clicked
     autoRefresh: true,  // refresh order totals in the background while on Amazon
   };
@@ -343,12 +343,11 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   // --- Pausing and holds ---
 
-  function shouldPause({ settings, price, summary, hold }) {
+  function shouldPause({ settings, price, hold }) {
     if (!settings.pause) return false;
     if (hold?.status === 'due') return false; // the wait is over, let it through
     if (hold?.status === 'waiting') return true;
     if (price == null) return true;
-    if (summary && summary.budget > 0 && price > summary.remaining) return true;
     return price >= settings.pauseMin;
   }
 

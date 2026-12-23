@@ -16,7 +16,7 @@ Spending more on Amazon than you meant to? CartWatch shows what's left in your m
 
 STOP IMPULSE BUYS
 • See your budget on every Amazon page
-• Buy Now and Proceed to checkout pause first and show what the purchase does to your month
+• For purchases of $25 or more, Buy Now and Proceed to checkout pause first and show what the purchase does to your month
 • Not sure? Hold the item for 2 days, 1 week, 2 weeks or 1 month
 • When the wait is over, CartWatch asks if you still want it and checks whether the price changed
 • See the total of everything you decided to skip
@@ -39,7 +39,7 @@ PRIVATE
 
 GOOD TO KNOW
 • Works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.
-• You're always in control: change or turn off the pause in Settings.
+• You're always in control: change the $25 minimum or turn off the pause in Settings.
 • Supports amazon.com, amazon.co.uk, amazon.ca, amazon.com.au and amazon.in.
 
 CartWatch is an independent project and is not affiliated with Amazon.
