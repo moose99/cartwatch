@@ -547,6 +547,12 @@
     });
   }
 
+  // For check.js, which tests these on real pages. It never clicks anything.
+  globalThis.CartWatchReaders = { ...globalThis.CartWatchReaders, shop: {
+    BUY_NOW, CHECKOUT, readProduct, readCartItems, readCartTotal,
+    strip: () => (!state ? 'loading' : !state.settings.strip ? 'off' : root?.querySelector('.strip') ? 'shown' : 'missing'),
+  } };
+
   load();
   send({ type: 'pageVisit', origin });
 })();

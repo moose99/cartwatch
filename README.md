@@ -13,6 +13,7 @@ Chrome MV3 extension that tracks Amazon spending against a monthly budget and pa
 - `content.js` - Injected into order-list pages; scrapes order cards and sends data to background
 - `balance.js` - Injected into the gift card balance page; reads which orders and refunds used the balance
 - `popup.js` / `popup.html` / `popup.css` - UI: budget progress bar, order list, recipient and payment filters, trends
+- `check.js` / `check-window.js` - "Check Amazon pages" in the More menu of a local copy: opens real Amazon pages and reports whether CartWatch can still read them
 - `ui.js` - Icons, category tiles, budget bars and dropdown menus for the window
 - `views.js` - Holds, Returns and Prices tabs, plus the Export and Settings windows
 - `tools/capture-layout.js` - Console script that saves an Amazon page's layout with personal text blanked out
@@ -39,6 +40,12 @@ The window's colors are the variables at the top of `popup.css`. The strip and d
 3. Click "Load unpacked" and pick this folder. A local copy starts with empty data.
 
 A local copy has a purple icon and says "CartWatch <version> Dev" when you hover over it. This is automatic and never appears in the Web Store version.
+
+## Checking real Amazon pages
+
+In a local copy, open the More menu (the three dots) and click "Check Amazon pages". It opens your orders, gift card balance, a product you bought and your cart, one background tab at a time, and closes each one. It only reads: it never clicks anything on Amazon and never changes your data. The report has counts and page names only, with no names, products, prices or order numbers, so it is safe to share.
+
+The Web Store version contains the files but never shows the menu item.
 
 ## Tests
 
