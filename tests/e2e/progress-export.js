@@ -57,8 +57,11 @@ https
     let shot = 0;
     await p.waitForTimeout(100);
     while (!(await idle())) {
-      const t = await p.textContent('#scan-label'),
-        w = await p.evaluate(() => parseFloat(document.querySelector('#scan-btn').style.getPropertyValue('--done')));
+      // Read together, or the scan can end between the two.
+      const [t, w] = await p.evaluate(() => [
+        document.querySelector('#scan-label').textContent,
+        parseFloat(document.querySelector('#scan-btn').style.getPropertyValue('--done')),
+      ]);
       if (seen.at(-1)?.[0] !== t || seen.at(-1)?.[1] !== w) seen.push([t, w]);
       if (!shot && w > 45) {
         shot = 1;

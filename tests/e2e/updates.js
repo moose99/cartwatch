@@ -27,7 +27,7 @@ const srv = https
       return r.end(
         `<!doctype html><h1 id="productTitle">Acme Lamp</h1><div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">$500.00</span></span></div><form action="/bought"><input id="buy-now-button" type="submit" value="Buy Now"></form>`,
       );
-    if (u.pathname === '/gc/balance') return r.end('<!doctype html><table id="gc-balance-ledger-table"></table>');
+    if (u.pathname === '/gc/balance') return void setTimeout(() => r.end('<!doctype html><table id="gc-balance-ledger-table"></table>'), delay);
     if (u.pathname !== '/your-orders/orders') return r.end(`<!doctype html><h1>${u.pathname}</h1>`);
     const y = +u.searchParams.get('timeFilter').split('-')[1],
       s = +u.searchParams.get('startIndex');
