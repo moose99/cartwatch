@@ -66,10 +66,12 @@
     return top.host || top.defaultView?.frameElement || null;
   }
 
+  // Returns the report, and the price for the user's eyes only.
   function report(seen, blocked) {
+    let price;
     const R = globalThis.CartWatchReaders?.shop;
     const out = [`Page: ${address(location.href)}`];
-    if (!R) return [...out, 'PROBLEM: CartWatch did not start on this page'];
+    if (!R) return { lines: [...out, 'PROBLEM: CartWatch did not start on this page'] };
     const s = R.settings();
     out.push(s ? `Settings: pause ${s.pause ? 'on' : 'OFF'}, at or above ${s.pauseMin}` : 'PROBLEM: CartWatch settings have not loaded');
     out.push(`A click was tried and stopped: ${blocked ? 'yes' : 'no'}`);
@@ -85,6 +87,7 @@
       out.push(`Recognized as Buy now: ${button ? 'yes' : 'NO'}`);
       if (button && s) {
         const { product, amount } = R.readPurchase(button);
+        price = amount === null ? null : L.fmtMoney(L.ORIGINS[location.origin].symbol, amount);
         out.push(`Product: ${product ? 'read' : 'not read'}`,
           `Price: ${amount === null ? 'not read' : amount >= s.pauseMin ? 'read, high enough to pause' : 'read, BELOW the minimum'}`,
           `Would pause: ${R.wouldPause(product, amount) ? 'yes' : 'NO'}`);
@@ -100,10 +103,16 @@
     const unique = list => [...new Set(list)].slice(0, 8);
     const spot = n => `${n.tagName.toLowerCase()} class="${mask(n.getAttribute('class') || '')}" in ${n.parentElement?.tagName.toLowerCase()} class="${mask(n.parentElement?.getAttribute('class') || '')}"`;
     const ownText = n => [...n.childNodes].filter(c => c.nodeType === 3).map(c => c.data).join('');
+    const level = R.settings()?.pauseMin ?? 0;
+    const place = n => (!(n.compareDocumentPosition(point) & Node.DOCUMENT_POSITION_FOLLOWING) ? 'after' : 'before');
+    out.push('', 'Price tags in the panel, in order:', ...all.filter(n => n.matches('.a-price')).slice(0, 25).map(n => {
+      const amount = L.parseAmount(n.querySelector('.a-offscreen')?.textContent);
+      return `${place(n)} the button, ${n.getClientRects().length ? 'showing' : 'hidden'}, ${amount === null ? 'no amount' : amount >= level ? 'at or above the minimum' : 'below the minimum'}, class="${mask(n.className)}"`;
+    }));
     out.push('', `PANEL: ${describe(panel)}`, 'Prices are in:', ...unique(all.filter(n => /[$£₹]\s?\d/.test(ownText(n)) && !n.closest('script, style')).map(spot)),
       'Product codes are in:', ...unique(all.flatMap(n => n.getAttributeNames().filter(a => /\bB0[A-Z0-9]{8}\b/.test(n.getAttribute(a))).map(a => `${n.tagName.toLowerCase()} ${mask(a)}${n.getAttribute('name') ? ` name="${mask(n.getAttribute('name'))}"` : ''}`))),
       'Headings:', ...unique(all.filter(n => /^H[1-6]$/.test(n.tagName) || n.getAttribute('role') === 'heading').map(spot)));
-    return out;
+    return { lines: out, price };
   }
 
   // Waits until the pointer rests on something.
@@ -131,9 +140,9 @@
       presses.forEach(t => addEventListener(t, onPress, true));
       const timer = setInterval(() => {
         if (seen && Date.now() - seen.since >= HOLD_MS) {
-          let lines;
-          try { lines = report(seen, blocked); } catch (e) { lines = [`PROBLEM: the check itself failed (${e?.name || 'error'})`]; }
-          stop({ lines });
+          let answer;
+          try { answer = report(seen, blocked); } catch (e) { answer = { lines: [`PROBLEM: the check itself failed (${e?.name || 'error'})`] }; }
+          stop(answer);
         } else if (Date.now() > end) stop({ nothing: true });
       }, 250);
       stopLast = () => stop({ nothing: true });

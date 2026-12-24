@@ -13,6 +13,7 @@ const bought = '<script>addEventListener("click", () => { top.bought = 1; }); ad
 const PAGES = {
   '/gp/buyagain/Pat-Example': wrap(`${inner}<div class="odd" aria-label="Acme Secret Soap 12345"><button id="t" class="new-buy">Buy now</button></div>`),
   '/odd': wrap(`${inner}<div id="t" class="new-buy" data-code="B0ACME0001">Buy now</div>`),
+  '/priced': wrap(`${inner}<span class="a-price"><span class="a-offscreen">$45.67</span>$45</span><span class="a-price" style="display:none"><span class="a-offscreen">$9.11</span></span><button id="t">Buy now</button>`),
   '/closed': wrap(`${inner}<x-buy id="t" style="display:block"></x-buy><script>document.querySelector("x-buy").attachShadow({mode:"closed"}).innerHTML = "<button class=hidden-buy style=width:100%>Buy now</button>";</script>`),
   '/frame': wrap('<iframe id="t" src="/inside?name=Pat" style="width:300px;height:200px"></iframe>'),
   '/inside': '<style>button{position:absolute;inset:0}</style><button class="framed-buy">Buy now</button>',
@@ -66,7 +67,7 @@ https
     await w.waitForFunction(() => !document.querySelector('#button-start').disabled, null, { timeout: 15000 });
     const t = await w.textContent('#button-overlay .check-report');
     console.log(`--- ${path}\n${t}\n`);
-    assert(!/Acme|Secret|Pat\b|B0ACME|45\.67|12345/i.test(t), 'private details in the report');
+    assert(!/Acme|Secret|Pat\b|B0ACME|45\.67|9\.11|12345/i.test(t), 'private details in the report');
     assert.equal(await p.evaluate(() => window.bought), undefined, 'a click went through');
     return t;
   };
@@ -80,6 +81,9 @@ https
   assert.equal(await w.evaluate(() => navigator.clipboard.readText()), t);
   await w.screenshot({ path: OUT + '/check-button.png' });
   assert.match(await run('/odd'), /Recognized as Buy now: NO[^]*1\. div id="t" class="new-buy".*says Buy now: text/);
+  t = await run('/priced');
+  assert.match(t, /Price: read, high enough[^]*Would pause: yes[^]*before the button, showing, at or above[^]*before the button, hidden, below/);
+  assert.match(await w.textContent('#button-overlay [role=status]'), /read the price as \$45\.67/);
   assert.match(await run('/closed'), /closed part of the page[^]*Recognized as Buy now: NO[^]*1\. button class="hidden-buy"/);
   assert.match(await run('/frame'), /In a frame: same site[^]*Recognized as Buy now: NO[^]*1\. button class="framed-buy"/);
   // Clicks work again afterwards.

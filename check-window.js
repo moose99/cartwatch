@@ -166,7 +166,8 @@
     for (const t of tabs) chrome.tabs.sendMessage(t.id, { type: 'stopButtonCheck' }).catch(() => {});
     if (answer) {
       bReport.textContent = [`CartWatch ${chrome.runtime.getManifest().version} Dev button check, Chrome ${navigator.userAgent.match(/Chrome\/(\d+)/)?.[1] || '?'}`, ...answer.lines].join('\n');
-      bStatus.textContent = 'Done. Copy the report.';
+      // The price is shown here but is not part of the report.
+      bStatus.textContent = answer.price ? `CartWatch read the price as ${answer.price}. Is that right?` : 'Done. Copy the report.';
       bCopy.hidden = false;
     } else {
       bStatus.textContent = !tabs.length ? 'No Amazon page is showing. Open one, then try again.'

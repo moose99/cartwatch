@@ -113,7 +113,9 @@
     // Per-ounce prices are written "($0.34/load)", some without a-text-price.
     const isUnit = n => [n.parentElement, n.parentElement.parentElement].some(p =>
       /^\s*(\/|per\b)/i.test(p?.textContent.split(n.textContent)[1] || ''));
-    const prices = box => [...box.querySelectorAll(LIVE_PRICE)].filter(n => isBefore(n) && !isUnit(n) && priceIn(n) !== null);
+    // The panel on Buy Again also holds hidden prices, for ways to buy that are not chosen.
+    const isShown = n => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== 'hidden';
+    const prices = box => [...box.querySelectorAll(LIVE_PRICE)].filter(n => isBefore(n) && isShown(n) && !isUnit(n) && priceIn(n) !== null);
 
     const above = [];
     for (let n = button.parentElement; n && n !== document.body; n = n.parentElement) above.push(n);

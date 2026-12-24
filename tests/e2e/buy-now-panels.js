@@ -1,6 +1,7 @@
 // The pause at Buy Now buttons outside the usual product page: the side panel on Buy
 // Again, lists of products, bars that repeat the button, and links that only look like one.
-// The panel's layout is a guess from how it looks; Amazon's real one has not been copied.
+// /real copies the structure of Amazon's own panel in December 2026, from a button report.
+// Which of its parts are hidden, and the order of its prices, are guesses.
 const https = require('https'),
   fs = require('fs'),
   assert = require('assert');
@@ -28,7 +29,18 @@ const panel = ({ now = '33.00', button = '<button class="buy"><span>Buy now</spa
 const product = extra =>
   `<h1 id="productTitle">Acme Lamp</h1><div id="corePrice_feature_div">${price('60.00')}</div>${extra}`;
 
+// One set of details per way to buy. Only the chosen one shows.
+const option = (type, on, html) => `<div class="a-section _x_asinAlternatingDetailInfoContainer_x" data-buyingoptiontype="${type}" data-isselected="${on}" ${on ? '' : 'style="display:none"'}>${html}</div>`;
+const actions = id => `<div id="buy-now-wrapper-${id}"><form action="/checkout/a/b" method="post" onsubmit="return false"><span class="a-declarative buy" data-action="bap-buy-now"><span id="buy-now-button-${id}" class="a-button a-button-oneclick"><span class="a-button-inner"><input id="native-${id}" class="a-button-input" type="submit" aria-labelledby="l-${id}"><span id="l-${id}" class="a-button-text" aria-hidden="true">Buy now</span></span></span></span></form></div>`;
+const real = (now, other) => `<div id="ride-side-sheet" class="closes" role="dialog" aria-modal="true" style="position:fixed;right:0;top:0;width:400px;background:#fff"><div id="ride-side-sheet-content"><div data-rendered-asin="B0SOAP0001"><div data-sourceasin="B0SOAP0001">
+  <a href="/dp/B0SOAP0001">Acme Laundry Soap, 96 Pack</a>
+  ${option('NEW', true, `<span>${price(now)}</span> <span><span class="pricePerUnit">($0.34/load)</span></span> ${price('41.00', 'a-text-price')}`)}
+  ${option('SNS', false, `<span>${price(other)}</span>`)}
+  <div>${option('NEW', true, actions(1))}${option('SNS', false, actions(2))}</div></div></div></div></div>`;
+
 const PAGES = {
+  '/real': grid + real('33.00', '15.50'),
+  '/real-cheap': grid + real('15.50', '33.00'),
   '/gp/buyagain': grid + panel(),
   '/cheap': grid + panel({ now: '12.00' }),
   '/abutton': grid + panel({ button: `<div class="buy">${aButton('Buy now')}</div>` }),
@@ -117,6 +129,15 @@ const srv = https
   await passes('/cheap', '.buy');
   assert.equal(await bought(), 1);
   console.log('ok a small purchase in the panel goes through');
+
+  t = await pauses('/real', '#native-1');
+  assert.match(t, /Acme Laundry Soap, 96 Pack/);
+  assert.match(t, /Skip it and keep \$33\.00/);
+  await p.click('.any');
+  assert.equal(await bought(), 1);
+  await passes('/real-cheap', '#native-1');
+  assert.equal(await bought(), 1);
+  console.log("ok Amazon's own panel structure: uses the price that shows, not a hidden one");
 
   assert.match(await pauses('/abutton', '.buy input'), /\$33\.00/);
   await p.click('.any');
