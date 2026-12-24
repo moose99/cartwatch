@@ -35,14 +35,22 @@
   </p>
 
   <h2>What data is stored</h2>
-  <p>When you run a scan, CartWatch saves the following to your browser's local storage:</p>
+  <p>
+    CartWatch reads your orders when you open its window or click "Update orders". Once you have used it,
+    it also refreshes by itself while you are on Amazon, at most twice a day, by opening your order history
+    in a background tab. You can turn that off with "Keep totals up to date" in Settings.
+  </p>
+  <p>It saves the following to your browser's local storage:</p>
   <ul>
-    <li>Order dates, amounts, and product names</li>
+    <li>Order numbers, dates and amounts, and which Amazon site each order is from</li>
+    <li>Product names and Amazon's product numbers, which are used to link to the product and compare prices</li>
+    <li>Whether an order was cancelled, returned or refunded, how much was refunded, and whether it was a Subscribe &amp; Save delivery</li>
     <li>Gift card balance activity: the date, type, amount, closing balance and order number of each line. Gift card codes and serial numbers are never saved</li>
     <li>Shipping recipient names</li>
     <li>Payment method descriptive names as shown on your Amazon order page (e.g. "Visa ending in 1234") &mdash; this is the label Amazon displays, not your actual card number or any sensitive payment details</li>
     <li>Your monthly budget amount and settings</li>
     <li>Items you put on hold or skip: product name, link, price and the date you picked</li>
+    <li>When your orders were last read, where you placed the CartWatch window and budget strip, and your best score in the game</li>
   </ul>
   <p>
     All data is stored only on your device using Chrome's built-in local storage.
@@ -55,7 +63,7 @@
     <li>Does not use cookies</li>
     <li>Does not share any data with third parties</li>
     <li>Does not contact any servers other than Amazon's. It loads your order history, your gift card balance page and the pages of items you put on hold, from your own browser</li>
-    <li>Does not send anything to Google unless you click "Add to Google Calendar", which opens a calendar event containing the item's name, price and link</li>
+    <li>Does not send anything to Google unless you click "Add to calendar", which opens a calendar event containing the item's name, price and link</li>
     <li>Does not access your Amazon account credentials or login information</li>
   </ul>
 
@@ -70,7 +78,7 @@
 
   <h2>Data removal</h2>
   <p>
-    You can delete all stored data at any time using the "Clear data" button inside the extension.
+    You can delete all stored data at any time using "Clear data" in Settings.
     Uninstalling the extension also removes all stored data.
   </p>
 
