@@ -473,6 +473,12 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   // --- Pausing and holds ---
 
+  // Whether a button's text means "buy this right away". Not "Buy now, pay later" links.
+  function isBuyNowLabel(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    return t.length <= 300 && /^buy (it )?now\b(?!,? pay)/i.test(t);
+  }
+
   function shouldPause({ settings, price, hold }) {
     if (!settings.pause) return false;
     if (hold?.status === 'due') return false; // the wait is over, let it through
@@ -604,7 +610,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
-    shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
+    isBuyNowLabel, shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();
