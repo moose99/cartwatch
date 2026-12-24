@@ -26,6 +26,7 @@ node scanning.js  # or one at a time
 - `progress-export.js` - scan progress and the save window
 - `updates.js` - pages left open during an update, cancelled items, clearing data, older months after 1.3.3
 - `holds.js` - removing a hold, review link
+- `buy-now-panels.js` - Buy Now buttons outside the product page, such as the side panel on Buy Again
 
 The mock pages copy Amazon's layout as it was in December 2026. Passing here does not
 prove the real site still looks the same. Use made-up orders only; this repo is public.

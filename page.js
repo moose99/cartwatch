@@ -8,6 +8,7 @@
   if (/\/(your-orders|gp\/css\/order-history|gp\/your-account\/order-history)/.test(location.pathname)) return;
 
   const BUY_NOW = '#buy-now-button, #buyNow';
+  const BUTTONS = 'button, a, input[type="submit"], input[type="button"], [role="button"], .a-button';
   const CHECKOUT = '[name="proceedToRetailCheckout"], #sc-buy-box-ptc-button';
   const PRICE_BLOCKS = ['#corePriceDisplay_desktop_feature_div', '#corePrice_feature_div', '#corePrice_desktop'];
   const HOLD_CHOICES = [[2, '2 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']];
@@ -60,14 +61,22 @@
 
   // --- Reading the page ---
 
-  // The live price. a-text-price marks crossed-out list prices and per-ounce prices.
+  // a-text-price marks crossed-out list prices and per-ounce prices.
+  const LIVE_PRICE = '.a-price:not(.a-text-price):not([data-a-strike="true"])';
+
+  function priceIn(n) {
+    const shown = L.parseAmount(n.querySelector('.a-offscreen')?.textContent);
+    if (shown !== null) return shown;
+    const whole = L.parseAmount(n.querySelector('.a-price-whole')?.textContent);
+    return whole === null ? null : whole + (parseInt(n.querySelector('.a-price-fraction')?.textContent, 10) || 0) / 100;
+  }
+
+  // The live price on a product page.
   function readPrice() {
     for (const sel of PRICE_BLOCKS) {
-      for (const n of document.querySelectorAll(`${sel} .a-price:not(.a-text-price):not([data-a-strike="true"])`)) {
-        const shown = L.parseAmount(n.querySelector('.a-offscreen')?.textContent);
-        if (shown !== null) return shown;
-        const whole = L.parseAmount(n.querySelector('.a-price-whole')?.textContent);
-        if (whole !== null) return whole + (parseInt(n.querySelector('.a-price-fraction')?.textContent, 10) || 0) / 100;
+      for (const n of document.querySelectorAll(`${sel} ${LIVE_PRICE}`)) {
+        const price = priceIn(n);
+        if (price !== null) return price;
       }
     }
     return L.parseAmount(document.querySelector('#price_inside_buybox')?.textContent);
@@ -80,6 +89,82 @@
     const price = readPrice();
     const qty = parseInt(document.querySelector('select#quantity')?.value, 10) || 1;
     return { asin, title, price, total: price === null ? null : price * qty };
+  }
+
+  // The Buy Now button that was clicked, or null. Panels such as the one on Buy Again have
+  // their own buttons, so anything that works as a button and says "Buy now" counts.
+  function findBuyNow(target) {
+    const known = target.closest?.(BUY_NOW);
+    if (known) return known;
+    for (let n = target.closest?.(BUTTONS); n; n = n.parentElement?.closest(BUTTONS)) {
+      const says = [n.textContent, n.value, n.getAttribute('aria-label'), n.title].some(L.isBuyNowLabel);
+      // Ads have "Buy now" links that only open another page. Let those through.
+      const href = n.matches('a') && n.getAttribute('href');
+      if (says) return href && !/^(#|javascript:)|buy-?now|checkout|\/buy\//i.test(href) ? null : n;
+    }
+    return null;
+  }
+
+  // What a Buy Now button outside the usual product page is for. Only trusts what comes
+  // before the button, because "similar items" with their own prices and links follow it.
+  // A price or product that isn't clear is left out, never guessed.
+  function readAround(button) {
+    const isBefore = n => !!(n.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING);
+    // Per-ounce prices are written "($0.34/load)", some without a-text-price.
+    const isUnit = n => [n.parentElement, n.parentElement.parentElement].some(p =>
+      /^\s*(\/|per\b)/i.test(p?.textContent.split(n.textContent)[1] || ''));
+    const prices = box => [...box.querySelectorAll(LIVE_PRICE)].filter(n => isBefore(n) && !isUnit(n) && priceIn(n) !== null);
+
+    const above = [];
+    for (let n = button.parentElement; n && n !== document.body; n = n.parentElement) above.push(n);
+    // A side panel or window is about one product. Elsewhere, use the largest part of the
+    // page that adds no other prices, so a list of products is not mixed up.
+    let box = above.find(n => n.matches('[role="dialog"], [aria-modal="true"]') || getComputedStyle(n).position === 'fixed');
+    if (!box) {
+      const start = above.findIndex(n => n.querySelector(LIVE_PRICE));
+      if (start < 0) return { price: null, total: null, product: null };
+      const count = n => n.querySelectorAll(LIVE_PRICE).length;
+      box = above.slice(start).filter(n => count(n) === count(above[start])).pop();
+    }
+
+    const last = prices(box).pop();
+    const price = last ? priceIn(last) : null;
+    const qty = parseInt(box.querySelector('select[name*="quantity" i]')?.value, 10) || 1;
+    const total = price === null ? null : price * qty;
+
+    const links = [...box.querySelectorAll('a[href]')].filter(isBefore);
+    const linkAsin = a => L.asinFromUrl(a.getAttribute('href'));
+    const valid = v => (/^[A-Z0-9]{10}$/.test(v || '') ? v : null);
+    const own = above.slice(0, above.indexOf(box) + 1).map(n => valid(n.dataset.asin)).find(Boolean)
+      || valid(button.closest('form')?.querySelector('input[name="ASIN" i]')?.value);
+    const found = new Set(own ? [own] : [
+      ...[...box.querySelectorAll('[data-asin], input[name="ASIN" i]')].filter(isBefore).map(n => valid(n.dataset.asin || n.value)),
+      ...links.map(linkAsin),
+    ].filter(Boolean));
+    if (found.size !== 1) return { price, total, product: null };
+    const [asin] = found;
+
+    const names = [
+      box.querySelector('#productTitle')?.textContent,
+      ...[...box.querySelectorAll('h1, h2, h3, h4')].filter(isBefore).map(n => n.textContent),
+      ...links.filter(a => linkAsin(a) === asin).map(a => a.textContent),
+      ...[...box.querySelectorAll('img[alt]')].filter(isBefore).map(n => n.alt),
+    ];
+    // Skips short text that is not a name, such as "4.5" or "7,884".
+    const title = names.map(t => (t || '').replace(/\s+/g, ' ').trim()).find(t => /[a-z]{3}/i.test(t) && !/out of 5|^\W*\d[\d,.]* (ratings|reviews)/i.test(t));
+    return { price, total, product: title ? { asin, title, price, total } : null };
+  }
+
+  // What is being bought: the product if it is known, and the amount if it could be read.
+  function readPurchase(button) {
+    const page = readProduct();
+    if (page && button.matches(BUY_NOW)) return { product: page, amount: page.total };
+    const near = readAround(button);
+    // Product pages repeat the button, for example in a bar that follows you down the page.
+    if (page && (near.product ? near.product.asin === page.asin : near.total === null || near.total === page.total)) {
+      return { product: page, amount: page.total };
+    }
+    return { product: near.product, amount: near.total };
   }
 
   // Amazon has several cart layouts (full cart, "added to cart" page, side panel).
@@ -228,6 +313,8 @@
     if (root && root.host.isConnected) return root;
     const host = document.createElement('div');
     host.id = 'cartwatch-root';
+    // Amazon's side panels close when you press outside them, and this is outside.
+    for (const type of ['pointerdown', 'mousedown', 'click', 'focusin']) host.addEventListener(type, e => e.stopPropagation());
     root = host.attachShadow({ mode: 'open' });
     root.append(el('style', { textContent: CSS }));
     document.documentElement.append(host);
@@ -364,12 +451,13 @@
   document.addEventListener('click', e => {
     if (bypass || !state) return;
     try {
-      const buy = e.target.closest?.(BUY_NOW);
-      const checkout = !buy && e.target.closest?.(CHECKOUT);
+      // The first entry is the real target, also when Amazon wraps it in a web component.
+      const target = e.composedPath()[0] || e.target;
+      const buy = findBuyNow(target);
+      const checkout = !buy && target.closest?.(CHECKOUT);
       if (!buy && !checkout) return;
-      const product = buy ? readProduct() : null;
       const items = checkout ? readCartItems() : [];
-      const amount = buy ? (product?.total ?? null) : readCartTotal(checkout, items);
+      const { product, amount } = buy ? readPurchase(buy) : { product: null, amount: readCartTotal(checkout, items) };
       const hold = product && L.activeHold(state.holds, product.asin);
       // A cart holding something you chose to wait on pauses too, however small the total.
       if (!L.shouldPause({ settings: state.settings, price: amount, hold: hold || waitingIn(items)[0] })) {
@@ -439,6 +527,7 @@
       body.append(days);
       focusTarget ||= days.firstChild;
     }
+    if (kind === 'buy' && !product) body.append(el('p', { class: 'note' }, 'To hold it instead, open the item\'s own Amazon page and click "Hold this for later" in the CartWatch box.'));
     if (kind === 'cart') body.append(...cartHoldSection(items, head, body));
 
     if (kind === 'hold') {
@@ -446,6 +535,11 @@
     } else {
       let left = Math.max(0, state.settings.pauseSeconds);
       const any = el('button', { class: 'any', onclick: () => {
+        if (!button.isConnected) {
+          any.disabled = true;
+          wait.textContent = 'Amazon changed this page. Close this and click the button again.';
+          return;
+        }
         markBought(product ? [product.asin] : items.map(i => i.asin));
         closeDialog();
         replay(button);
