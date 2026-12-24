@@ -1,23 +1,57 @@
 # CartWatch - Amazon Budget Tracker
 
-Chrome MV3 extension that tracks Amazon spending against a monthly budget.
+Chrome MV3 extension that tracks Amazon spending against a monthly budget and pauses impulse purchases.
 
 **[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/limngcimckbjlplebehebajacgepcaca)**
 
 ## Files
 
-- `manifest.json` - MV3 manifest; content script runs on Amazon order-history pages only
-- `background.js` - Service worker; drives the scan via a background browser tab
+- `manifest.json` - MV3 manifest
+- `lib.js` - Shared logic with no page or extension dependencies (dates, money, returns, holds, export)
+- `background.js` - Service worker; drives the scan via a background browser tab, plus hold reminders and price checks
+- `page.js` - Injected into Amazon pages; budget strip and the pause at Buy Now and checkout
 - `content.js` - Injected into order-list pages; scrapes order cards and sends data to background
-- `popup.js` / `popup.html` / `popup.css` - UI: budget progress bar, order list, recipient and payment filters
+- `balance.js` - Injected into the gift card balance page; reads which orders and refunds used the balance
+- `popup.js` / `popup.html` / `popup.css` - UI: budget progress bar, order list, recipient and payment filters, trends
+- `check.js` / `check-window.js` - "Check Amazon pages" in the More menu of a local copy: opens real Amazon pages and reports whether CartWatch can still read them
+- `check-button.js` - "Check a Buy now button" in the same menu: describes the button under the mouse and whether it would pause
+- `ui.js` - Icons, category tiles, budget bars and dropdown menus for the window
+- `views.js` - Holds, Returns and Prices tabs, plus the Export and Settings windows
+- `tools/capture-layout.js` - Console script that saves an Amazon page's layout with personal text blanked out
 - `gen-icons.js` - One-off icon generation utility
 - `icons/` - PNG/SVG icons at 16/48/128px
 
 ## Architecture
 
-CartWatch navigates Amazon order history pages using a content script which reads each page and sends order data back to the service worker to collect orders. Everything is stored locally in `chrome.storage.local` - nothing leaves the browser. No sensitive payment details are read, only Amazon's descriptive names (e.g. "Visa ending in 1234").
+CartWatch navigates Amazon order history pages using a content script which reads each page and sends order data back to the service worker to collect orders. After the orders it reads the gift card balance page, so a refund paid to the balance isn't treated as money back. Amazon doesn't say which order such a refund belongs to, so it is matched by amount and date (`matchBalance` in `lib.js`). Everything is stored locally in `chrome.storage.local`. The only network request CartWatch makes itself is to an Amazon product page, to check the price of an item on hold. No sensitive payment details are read, only Amazon's descriptive names (e.g. "Visa ending in 1234").
 
 See privacy policy for details:
 https://moose99.github.io/cartwatch/privacy-policy.html
 
 See the source for implementation details.
+
+## Look and feel
+
+The window's colors are the variables at the top of `popup.css`. The strip and dialogs on Amazon have their own copy at the top of `CSS` in `page.js`. Fonts are bundled in `fonts/` under the SIL Open Font License.
+
+## Trying a local copy
+
+1. Open `chrome://extensions` and turn on Developer mode.
+2. Turn off the Web Store version so the two don't both run.
+3. Click "Load unpacked" and pick this folder. A local copy starts with empty data.
+
+A local copy has a purple icon and says "CartWatch <version> Dev" when you hover over it. This is automatic and never appears in the Web Store version.
+
+## Checking real Amazon pages
+
+In a local copy, open the More menu (the three dots) and click "Check Amazon pages". It opens your orders, gift card balance, a product you bought and your cart, one background tab at a time, and closes each one. It only reads: it never clicks anything on Amazon and never changes your data. The report has counts and page names only, with no names, products, prices or order numbers, so it is safe to share.
+
+"Check a Buy now button" is for a button that does not pause. Click Start, then rest the mouse on the button without clicking. The report says how Amazon built the button and what CartWatch would do, with product codes and numbers blanked out.
+
+The Web Store version contains the files but never shows the menu items.
+
+## Tests
+
+`node --test tests/lib.test.js` checks the shared logic in a second or two.
+
+`tests/e2e` runs the whole extension in a browser against mock Amazon pages. See the README there.

@@ -1,0 +1,618 @@
+// Shared logic with no page or extension dependencies, so it can be unit tested
+// with plain Node (see tests/lib.test.js). Loaded by the service worker, the
+// CartWatch window and the content scripts.
+
+globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  // pauseMin: the smallest purchase worth pausing for, unless the user picks their own.
+  // balancePage: whether the site has a gift card balance page. India uses Amazon Pay.
+  const ORIGINS = {
+    'https://www.amazon.com':    { symbol: '$', label: 'USD', pauseMin: 25, balancePage: true },
+    'https://www.amazon.co.uk':  { symbol: '£', label: 'GBP', pauseMin: 20, balancePage: true },
+    'https://www.amazon.ca':     { symbol: '$', label: 'CAD', pauseMin: 35, balancePage: true },
+    'https://www.amazon.com.au': { symbol: '$', label: 'AUD', pauseMin: 35, balancePage: true },
+    'https://www.amazon.in':     { symbol: '₹', label: 'INR', pauseMin: 1000, balancePage: false },
+  };
+
+  const DEFAULT_SETTINGS = {
+    strip: true,        // show the budget strip on Amazon pages
+    pause: true,        // pause at Buy Now and Proceed to checkout
+    pauseMin: 25,       // only pause at or above this price, over budget or not
+    pauseSeconds: 10,   // wait before "Buy anyway" can be clicked
+    autoRefresh: true,  // refresh order totals in the background while on Amazon
+  };
+
+  const settingsFor = (origin, saved) => ({ ...DEFAULT_SETTINGS, pauseMin: ORIGINS[origin]?.pauseMin ?? DEFAULT_SETTINGS.pauseMin, ...saved });
+
+  // --- Dates ---
+
+  // CartWatch is written in English, so dates are too. English speakers get their own
+  // region's order; undefined means the browser's language.
+  const LOCALE = /^en/i.test(globalThis.navigator?.language || 'en') ? undefined : 'en-US';
+
+  function ymd(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function offsetMonth(ym, delta) {
+    const [y, m] = ym.split('-').map(Number);
+    return ymd(new Date(y, m - 1 + delta, 1)).slice(0, 7);
+  }
+
+  // Amazon shows a calendar date with no time zone. Read it back in local time:
+  // toISOString() would shift it a day earlier anywhere east of UTC.
+  function parseOrderDate(str) {
+    if (!str) return null;
+    const d = new Date(str.replace(/(\d+)(st|nd|rd|th)\b/g, '$1').trim());
+    return isNaN(d.getTime()) ? null : ymd(d);
+  }
+
+  // --- Money ---
+
+  function parseAmount(str) {
+    if (!str) return null;
+    const m = str.replace(/,/g, '').match(/\d+(?:\.\d+)?/);
+    return m ? parseFloat(m[0]) : null;
+  }
+
+  // 1234567 as 1,234,567, or as 12,34,567 in rupees.
+  function group(symbol, digits) {
+    if (symbol !== '₹') return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return digits.length <= 3 ? digits : digits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + digits.slice(-3);
+  }
+  function fmtMoney(symbol, n) {
+    const [whole, cents] = Math.abs(n).toFixed(2).split('.');
+    return `${symbol}${group(symbol, whole)}.${cents}`;
+  }
+
+  // Adds up explicit "Refund ... $X.XX" amounts in an order card's text.
+  function sumRefunds(text) {
+    const re = /\b(?:Item\s+refund|Refund(?:ed|\s+(?:issued|complete|total|received|amount))?)\s*[:\-]?\s*(?:CDN|CA|AU)?\s?[$£₹]\s*(\d[\d,]*(?:\.\d{1,2})?)/gi;
+    let sum = 0, m;
+    while ((m = re.exec(text || '')) !== null) sum += parseFloat(m[1].replace(/,/g, ''));
+    return sum;
+  }
+
+  // Money counts when it leaves the user's bank or card. Amazon shows $0.00 when a gift
+  // card balance or points covered the whole order; a reload counts when it is bought.
+  const isFreeOfCharge = o => !o.cancelled && !o.totalMissing && o.amount === 0;
+  // A refund only gives money back when it goes to the card. One that went to the Amazon
+  // balance is still money spent at Amazon.
+  // What was really paid for an order, however it was paid. Used to compare prices.
+  const fullPrice = o => Math.round(((o.amount || 0) + (o.paidFromBalance || 0)) * 100) / 100;
+  const refundedToCard = o => Math.max(0, (o.refundedAmount || 0) - (o.refundToBalance || 0));
+  const netAmount = o => Math.max(0, (o.amount || 0) - refundedToCard(o));
+
+  function budgetSummary(orders, budget, now = new Date()) {
+    const ym = ymd(now).slice(0, 7);
+    let spent = 0;
+    for (const o of Object.values(orders || {})) {
+      if (o.date && o.date.startsWith(ym)) spent += netAmount(o);
+    }
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    return {
+      spent,
+      budget: budget || 0,
+      remaining: (budget || 0) - spent,
+      pct: budget > 0 ? (spent / budget) * 100 : 0,
+      daysLeft: lastDay - now.getDate() + 1, // counts today
+    };
+  }
+
+  // --- Gift card balance ---
+
+  // What a line on the balance page is: money used, a refund, a reload or a gift card.
+  function balanceKind(description, amount) {
+    if (/^\s*[-−(]/.test(amount)) return 'used';
+    return /refund/i.test(description) ? 'refund' : /reload|top.?up/i.test(description) ? 'reload' : 'added';
+  }
+
+  const balanceKey = e => [e.date, e.kind, e.amount, e.closing, e.orderId].join('|');
+
+  // Adds freshly read lines to the saved ones. The page is newest first, and recent
+  // amounts can still change, so what was read replaces everything as new or newer.
+  function mergeBalance(saved, read) {
+    if (!read.length) return saved;
+    const oldest = read.reduce((d, e) => (e.date < d ? e.date : d), read[0].date);
+    const keys = new Set(read.map(balanceKey));
+    return [...read, ...saved.filter(e => e.date < oldest || (e.date === oldest && !keys.has(balanceKey(e))))];
+  }
+
+  // Works out from the balance page how much of each order was paid from the balance and
+  // how much of its refund went back there. Refund lines have no order number, so they are
+  // matched by exact amount to an order from the 120 days before. An order paid from the
+  // balance is tried first, because its refund always goes back to the balance.
+  function matchBalance(orders, entries) {
+    const list = Object.values(orders || {}).filter(o => o.id && o.date), byId = new Map(list.map(o => [o.id, o]));
+    const cents = n => Math.round((n || 0) * 100);
+    const paid = {}, back = {}, settled = new Set();
+    for (const e of entries) if (e.kind === 'used' && e.orderId) paid[e.orderId] = (paid[e.orderId] || 0) + cents(e.amount);
+    const daysAfter = (o, e) => (Date.parse(e.date) - Date.parse(o.date)) / DAY;
+    const near = (o, e) => { const d = daysAfter(o, e); return d >= 0 && d <= 120; };
+    const sentBack = o => o.cancelled || o.returnStarted || o.refundComplete || o.refundUnknown || o.refundedAmount > 0;
+    let unmatched = 0;
+    for (const e of entries.filter(e => e.kind === 'refund').sort((a, b) => a.date.localeCompare(b.date))) {
+      const amount = cents(e.amount);
+      const pick = test => list.filter(o => !settled.has(o.id) && near(o, e) && sentBack(o) && test(o))
+        .sort((a, b) => daysAfter(a, e) - daysAfter(b, e))[0];
+      const own = pick(o => paid[o.id] === amount);
+      const o = own || pick(o => o.refundedAmount > 0 && !o.cancelled && (cents(o.refundedAmount) === amount || cents(o.refundedAmount) + (paid[o.id] || 0) === amount));
+      if (!o) { unmatched++; continue; }
+      settled.add(o.id);
+      if (!own) back[o.id] = cents(o.refundedAmount);
+    }
+    const money = m => Object.fromEntries(Object.entries(m).filter(([id]) => byId.has(id)).map(([id, c]) => [id, c / 100]));
+    return { paid: money(paid), back: money(back), unmatched };
+  }
+
+  // Puts the result on the orders, clearing what an earlier match said.
+  function applyBalance(orders, origin, entries) {
+    const { paid, back } = matchBalance(ordersForSite(orders, origin), entries);
+    return Object.fromEntries(Object.entries(orders).map(([k, o]) => {
+      if (o.origin && o.origin !== origin) return [k, o];
+      const { paidFromBalance, refundToBalance, ...rest } = o;
+      return [k, { ...rest, ...(paid[o.id] && { paidFromBalance: paid[o.id] }), ...(back[o.id] && { refundToBalance: back[o.id] }) }];
+    }));
+  }
+
+  // --- Scan freshness ---
+
+  // completedMonths is keyed by site and month, because each Amazon site has its own
+  // orders. Each entry is { at: when it was read, total: the year's order count then,
+  // full: every order on its pages was readable }. Entries without full were saved
+  // before that was checked, so they are never trusted for good.
+  const monthKey = (origin, ym) => `${origin}|${ym}`;
+  const nextMonthStart = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 1).getTime(); };
+
+  // Whether a month can be skipped. A recent month must have been read against the
+  // same yearly order count (or there are new orders) and within 12 hours, because
+  // the count does not change when a refund is issued. An old month cannot change.
+  function monthIsFresh(ym, entry, total, now = Date.now()) {
+    if (!entry?.at) return false;
+    if (monthIsSettled(ym, entry)) return true;
+    return entry.total === total && now - entry.at < 12 * 60 * 60 * 1000;
+  }
+
+  // Whether a month never needs reading again: nothing new can appear in it, and it
+  // was read long enough after it ended for returns and refunds to have finished. A
+  // return still waiting for its refund gets longer, but not forever, because Amazon
+  // never updates some of them.
+  function monthIsSettled(ym, entry, returnPending = false) {
+    return !!entry?.full && entry.at > nextMonthStart(ym) + (returnPending ? 180 : 90) * DAY;
+  }
+
+  // Moves the start of a scan past settled months. The last month is always read.
+  function skipSettled(start, target, completed, orders, origin) {
+    const pending = new Set(Object.values(orders || {}).filter(isReturnPending).map(o => o.date?.slice(0, 7)));
+    while (start < target && monthIsSettled(start, completed?.[monthKey(origin, start)], pending.has(start))) start = offsetMonth(start, 1);
+    return start;
+  }
+
+  // How far a scan is. Years are read oldest first, but each year is read newest first.
+  // Returns the month being read, how many there are, and the share done by date, so
+  // the bar also moves within a month.
+  function scanProgress({ start, target, partStart, partTarget, oldest }, now = Date.now()) {
+    const index = ym => { const [y, m] = ym.split('-').map(Number); return y * 12 + m; };
+    const of = index(target) - index(start) + 1, before = index(partStart) - index(start);
+    if (!oldest) return { month: before + 1, of, pct: (before / of) * 100 };
+    const at = oldest.slice(0, 7) < partStart ? partStart : oldest.slice(0, 7) > partTarget ? partTarget : oldest.slice(0, 7);
+    const from = new Date(`${partStart}-01T00:00`).getTime(), to = Math.min(nextMonthStart(partTarget), now);
+    const [y, m, d] = oldest.split('-').map(Number);
+    const read = Math.min(1, Math.max(0, (to - new Date(y, m - 1, d).getTime()) / Math.max(1, to - from)));
+    const months = index(partTarget) - index(partStart) + 1;
+    return { month: before + index(partTarget) - index(at) + 1, of, pct: ((before + read * months) / of) * 100 };
+  }
+
+  // Which months may be missing orders that could not be read. cards lists the month
+  // of every order in page order, newest first, with null for an unreadable one. Such
+  // an order lies between its nearest readable neighbors; past either end it could be
+  // anywhere up to the edge of the range.
+  function unreadMonths(cards, start, target) {
+    const months = new Set();
+    let count = 0;
+    for (let i = 0; i < cards.length; i++) {
+      if (cards[i]) continue;
+      let end = i;
+      while (end < cards.length && !cards[end]) end++;
+      const newest = i > 0 && cards[i - 1] < target ? cards[i - 1] : target;
+      const oldest = end < cards.length && cards[end] > start ? cards[end] : start;
+      if (oldest <= newest) count += end - i;
+      for (let m = oldest; m <= newest; m = offsetMonth(m, 1)) months.add(m);
+      i = end;
+    }
+    return { months, count };
+  }
+
+  // Whether an export can claim to have the whole month. A month read before it
+  // ended is missing whatever was ordered after that.
+  function monthIsCovered(ym, entry, now = Date.now()) {
+    if (!entry?.at) return false;
+    const end = nextMonthStart(ym);
+    return end > now ? now - entry.at < 12 * 60 * 60 * 1000 : entry.at >= end;
+  }
+
+  // Orders placed on one Amazon site, so pounds are never added to dollars. Orders
+  // saved before 2.0 have no site recorded and count toward whichever is in use.
+  function ordersForSite(orders, origin) {
+    return Object.fromEntries(Object.entries(orders || {}).filter(([, o]) => !o.origin || o.origin === origin));
+  }
+
+  // First month a refresh should cover: back to the oldest return still waiting
+  // for its refund, but no more than four months.
+  function refreshStartMonth(orders, now = new Date()) {
+    const current = ymd(now).slice(0, 7);
+    const limit = offsetMonth(current, -4);
+    let start = current;
+    for (const o of Object.values(orders || {})) {
+      const m = o.date?.slice(0, 7);
+      if (m && m >= limit && m < start && isReturnPending(o)) start = m;
+    }
+    return start;
+  }
+
+  // --- Returns ---
+
+  function isReturnPending(o) {
+    return !!o.returnStarted && !o.cancelled && !o.refundComplete && !o.refundUnknown && !(o.refundedAmount > 0);
+  }
+
+  function returnsSummary(orders) {
+    const byDate = (a, b) => b.date.localeCompare(a.date);
+    const all = Object.values(orders || {}).filter(o => o.date && !o.cancelled);
+    const pending = all.filter(isReturnPending).sort(byDate);
+    const refunded = all.filter(o => o.refundedAmount > 0 || o.refundUnknown).sort(byDate);
+    return {
+      pending,
+      refunded,
+      pendingTotal: pending.reduce((s, o) => s + (o.amount || 0), 0),
+      refundedTotal: refunded.reduce((s, o) => s + (o.refundedAmount || 0), 0),
+    };
+  }
+
+  // --- Products and repeat purchases ---
+
+  function asinFromUrl(url) {
+    const m = String(url || '').match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?=[/?#]|$)/i);
+    return m ? m[1].toUpperCase() : null;
+  }
+
+  const nameKey = n => n.toLowerCase().replace(/\s+/g, ' ').trim();
+
+  // Finds products bought more than once and how their price moved. Order history
+  // only shows order totals, so only single-product orders can be compared.
+  function repeatItems(orders, subs = {}) {
+    const singles = Object.values(orders || {}).filter(o =>
+      o.date && !o.cancelled && fullPrice(o) > 0 && o.productNames?.length === 1);
+    const asinByName = {};
+    for (const o of singles) {
+      if (o.asins?.length === 1) asinByName[nameKey(o.productNames[0])] = o.asins[0];
+    }
+    const groups = {};
+    for (const o of singles) {
+      const nk = nameKey(o.productNames[0]);
+      const asin = (o.asins?.length === 1 && o.asins[0]) || asinByName[nk] || null;
+      (groups[asin || nk] ||= { asin, buys: [] }).buys.push(o);
+    }
+    const items = [];
+    for (const { asin, buys } of Object.values(groups)) {
+      if (buys.length < 2) continue;
+      buys.sort((a, b) => a.date.localeCompare(b.date));
+      const first = buys[0], last = buys[buys.length - 1];
+      const ratio = fullPrice(last) / fullPrice(first);
+      const multiple = ratio >= 1 ? ratio : 1 / ratio;
+      items.push({
+        key: asin || nameKey(last.productNames[0]),
+        subscribed: isSubscribed(last, subs),
+        asin,
+        name: last.productNames[0],
+        count: buys.length,
+        first: { date: first.date, amount: fullPrice(first) },
+        last: { date: last.date, amount: fullPrice(last) },
+        buys: buys.map(o => ({ date: o.date, amount: fullPrice(o) })),
+        changePct: (ratio - 1) * 100,
+        // About 2x, 3x... is more likely a different quantity than a price rise. Allows
+        // for a small price change on top, such as two for $8.00 after one for $3.87.
+        quantityChanged: multiple > 1.8 && Math.abs(multiple / Math.round(multiple) - 1) < 0.08,
+      });
+    }
+    return items.sort((a, b) => (a.quantityChanged - b.quantityChanged) || (b.changePct - a.changePct));
+  }
+
+  // Whether an order was a Subscribe & Save delivery. The user's own mark on a
+  // product (subs) wins over what the order page said.
+  function isSubscribed(o, subs = {}) {
+    if (o.productNames?.length === 1) {
+      for (const key of [o.asins?.length === 1 ? o.asins[0] : null, nameKey(o.productNames[0])]) {
+        if (key && typeof subs[key] === 'boolean') return subs[key];
+      }
+    }
+    return !!o.subscribeSave;
+  }
+
+  // Every typed word has to appear somewhere in the name, in any order.
+  function filterItems(items, { query = '', sort = 'increase', subsOnly = false } = {}) {
+    const words = nameKey(query).split(' ').filter(Boolean);
+    const out = items.filter(i => (!subsOnly || i.subscribed) && words.every(w => nameKey(i.name).includes(w)));
+    return sort === 'name' ? out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })) : out;
+  }
+
+  // Jumps too big to be a real price change: more than three times up or down is
+  // usually another size or count. Gift card reloads are any amount you choose.
+  const isReload = name => /\b(?:amazon balance|gift card|egift|reload)\b/i.test(name);
+  function splitUnlikely(items) {
+    const odd = i => { const r = 1 + i.changePct / 100; return r > 3 || r < 1 / 3 || isReload(i.name); };
+    return { regular: items.filter(i => !odd(i)), setAside: items.filter(odd) };
+  }
+
+  // Worth showing: at least 2% and ten cents (or pence, or paise) up or down.
+  function priceMoved(i) {
+    return i.quantityChanged || (Math.abs(i.changePct) >= 2 && Math.abs(i.last.amount - i.first.amount) >= 0.095);
+  }
+
+  // --- Categories ---
+
+  // Amazon's order list has no categories, so this guesses from the product name.
+  // The first rule that matches wins, so specific rules come before general ones.
+  const CATEGORY_RULES = [
+    ['Pets', 'dogs?|cats?|kitten(?! heels?)|puppy|feline|canine|pets?|kibble|litter|friskies|purina|iams|greenies|milk-bone|catnip|aquarium'],
+    ['Baby', 'baby|babies|diapers?|toddler|infant|pacifier|stroller'],
+    ['Gift cards', 'gift cards?|egift|amazon balance'],
+    ['Flowers & gifts', 'bouquets?|flowers?|greeting cards?|gift wrap|gift bags?'],
+    ['Health', 'vitamins?|supplements?|probiotics?|glucosamine|gummies|sudafed|ibuprofen|acetaminophen|aspirin|allergy|antacid|bandages?|first aid|sinus|congestion|cold and flu|melatonin|collagen|creatine|magnesium|fish oil|omega-3|thermometer|pain relief|capsules|softgels|reading glasses|eyeglasses|contact lens'],
+    ['Beauty & personal care', 'lipsticks?|lip balm|mascara|makeup|cosmetics?|sunscreens?|spf|moisturizers?|lotion|serum|skincare|skin care|dermaceuticals|cleanser|exfoliat\\w*|beauty|shampoo|conditioner|body wash|bar soap|deodorant|toothpaste|toothbrush\\w*|floss|mouthwash|razors?|shav\\w+|spa|hair|nail polish|perfume|cologne|beeswax|shea butter|almond oil|jojoba|essential oils?|carrier oil|cotton swabs'],
+    ['Household supplies', 'dishwasher|detergent|laundry|paper towels?|toilet paper|bath tissue|facial tissues?|trash bags?|garbage bags?|cleaners?|cleaning|disinfect\\w*|sponges?|dish soap|hand soap|bleach|fabric softener|dryer sheets|foil|plastic wrap|zipper bags|storage bags|napkins|batteries|light bulbs?'],
+    // Things that hold clothes, before the clothes themselves.
+    ['Home', '(?:magnetic|coat|towel|wall|adhesive|cruise|robe|key|hat) hooks?|hooks? for hanging|(?:coat|shoe|hat|clothes|garment) (?:racks?|hangers?|organizers?|hooks?)'],
+    ['Clothing & shoes', 'shirts?|t-shirts?|pants|sweatpants|sweatshirts?|sweaters?|leggings|joggers?|shorts|jeans|socks?|shoes?|heels|sneakers?|boots?|sandals|slippers|jackets?|coats?|hoodies?|dress|dresses|skirts?|bras?|underwear|boxers?|briefs|gloves|hats?|beanie|scarf|belts?|mittens?|(?<!apple )watch|sunglasses|handbags?|wallets?|fleece|swimsuits?|pajamas'],
+    ['Kitchen', 'cookware|skillet|frying pan|saucepan|cutting boards?|knives|knife|blenders?|air fryer|coffee maker|espresso machine|kettle|mugs?|tumblers?|water bottles?|bakeware|spatulas?|measuring cups?|food storage|kitchen|can opener|toaster'],
+    ['Groceries', 'coffee|tea|snacks?|popcorn|chips|crackers|cookies|chocolate|candy|cereal|oatmeal|granola|protein|pasta|rice|beans|sauce|soup|broth|spices?|seasoning|salt|sugar|agave|honey|syrup|flour|olive oil|avocado oil|coconut oil|vinegar|nuts|almonds|cashews|peanuts?|peanut butter|sparkling|la croix|soda|juice|drink mix|electrolytes?|milk|cheese|gluten free|keto|gum|jerky|tuna|whole foods|amazon fresh'],
+    ['Electronics', 'macbook|imac|chromebook|airpods|apple watch|smart ?watch|gopro|kindle|usb|usb-c|hdmi|chargers?|charging|cables?|adapters?|bluetooth|wireless|earbuds|headphones?|speakers?|monitors?|keyboards?|mouse|laptops?|tablets?|ipad|iphone|phone case|screen protector|ssd|hard drive|memory card|routers?|wi-?fi|webcams?|cameras?|smart plug|echo dot|fire tv|printers?|power bank|hubs?'],
+    ['Office & school', 'pens?|pencils?|(?:bubble |poly |kraft )?mailers?|shipping boxes|packing tape|notebooks?|envelopes?|printer paper|ink cartridges?|toner|staplers?|folders?|binders?|sticky notes|labels?|markers|calendar|planner'],
+    ['Automotive', 'car|automotive|tires?|motor oil|wiper blades?|windshield|dash cam|license plate|floor mats|ev charger|jump starter'],
+    ['Garden & outdoor', 'garden|plants?|seeds?|fertilizer|hose|lawn|patio|bird feeder|bird seed|weed|potting|planter|pool|grill|outdoor|insect|mosquito'],
+    ['Tools & home improvement', 'drills?|screws?|screwdriver|wrench|pliers|hammer|saw|sandpaper|paint|caulk|sealants?|sealer|grout|adhesive|epoxy|duct tape|faucet|plumbing|electrical|hinges?|brackets?|anchors|tools?|hardware|ladder|thermostat|smoke detector|drywall|tiles?'],
+    ['Sports & fitness', 'yoga|dumbbells?|kettlebells?|resistance bands?|fitness|workout|exercise|gym|bikes?|bicycle|cycling|running|camping|hiking|tent|boxing|foam roller|golf|tennis|pickleball|fishing|swim'],
+    ['Toys & games', 'toys?|lego|puzzles?|board games?|card games?|dolls?|video games?|nintendo|playstation|xbox|playing cards'],
+    ['Books & media', 'paperback|hardcover|books?|novel|cookbook|blu-ray|dvd|vinyl record'],
+    ['Home', 'pillows?|pillowcases?|sheets?|blankets?|comforter|duvet|mattress|towels?|curtains?|rugs?|lamps?|candles?|shelf|shelves|organizers?|storage|baskets?|hangers?|shower|bathroom|bath|furniture|desks?|chairs?|tables?|frames?|vases?|clocks?|mirrors?|humidifier|air.purifier|purifier|vacuum|fans?|heater|filters?|decor'],
+  ].map(([name, words]) => [name, new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu')]);
+
+  function categorize(name) {
+    const rule = CATEGORY_RULES.find(([, re]) => re.test(name || ''));
+    return rule ? rule[0] : 'Other';
+  }
+
+  // One category per order, or each different one when the items vary.
+  const orderCategory = o => [...new Set(orderNames(o).map(categorize))].join('; ') || 'Other';
+
+  // --- Cart ---
+
+  // Finds "Subtotal (3 items): $45.99" in a block of page text. Needs the cents,
+  // because Amazon also draws prices as "$45" and "99" with nothing between them.
+  function cartTotalFromText(text) {
+    const m = (text || '').match(/subtotal[^$£₹]{0,60}[$£₹]\s*(\d[\d,]*\.\d{2})/i)
+      || (text || '').match(/subtotal[^$£₹]{0,60}₹\s*(\d[\d,]*)(?![\d.,])/i); // rupee prices often have no paise
+    return m ? parseFloat(m[1].replace(/,/g, '')) : null;
+  }
+
+  function lastPurchase(orders, asin) {
+    if (!asin) return null;
+    let best = null;
+    for (const o of Object.values(orders || {})) {
+      if (o.cancelled || !o.asins?.includes(asin)) continue;
+      if (!best || o.date > best.date) best = o;
+    }
+    if (!best) return null;
+    return { date: best.date, amount: (best.productNames?.length === 1 && fullPrice(best)) || null };
+  }
+
+  function similarSearchUrl(origin, name) {
+    const words = name.replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 6);
+    return `${origin}/s?k=${encodeURIComponent(words.join(' '))}`;
+  }
+
+  // Reads the main price out of a product page's HTML (the service worker has no DOM).
+  // Skips crossed-out list prices and per-ounce prices, which Amazon marks as
+  // a-text-price. The live price is sometimes only drawn as separate dollars and cents.
+  function parsePriceFromHtml(html) {
+    const blocks = ['corePriceDisplay_desktop_feature_div', 'corePrice_feature_div', 'corePrice_desktop', 'price_inside_buybox'];
+    const money = /(?:[$£₹]|&#8377;|&pound;)\s*(\d[\d,]*(?:\.\d{1,2})?)/;
+    const num = t => parseFloat(t.replace(/,/g, ''));
+    for (const id of blocks) {
+      const at = html.indexOf(`id="${id}"`);
+      if (at === -1) continue;
+      const block = html.slice(at, at + 8000);
+      const tags = [...block.matchAll(/<span\b[^>]*\bclass="([^"]*)"[^>]*>/g)].filter(t => t[1].split(/\s+/).includes('a-price'));
+      if (!tags.length) {
+        const m = block.slice(0, 400).match(money);
+        if (m) return num(m[1]);
+      }
+      for (let i = 0; i < tags.length; i++) {
+        if (/\ba-text-price\b/.test(tags[i][1]) || /data-a-strike="true"/.test(tags[i][0])) continue;
+        const part = block.slice(tags[i].index, tags[i + 1]?.index);
+        const off = part.match(/a-offscreen"[^>]*>([^<]*)</)?.[1].match(money);
+        if (off) return num(off[1]);
+        const whole = part.match(/a-price-whole"[^>]*>\s*(\d[\d,]*)/);
+        if (whole) return num(`${whole[1]}.${part.match(/a-price-fraction"[^>]*>\s*(\d+)/)?.[1] || '0'}`);
+      }
+    }
+    return null;
+  }
+
+  // --- Wording and bars ---
+
+  function fmtWhole(symbol, n) {
+    return symbol + group(symbol, String(Math.round(Math.abs(n))));
+  }
+
+  // "today", "tomorrow", "in 5 days", "in 2 weeks", "in 1 month"
+  function untilText(dueAt, now = Date.now()) {
+    const day = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+    const n = Math.round((day(dueAt) - day(now)) / DAY);
+    if (n <= 0) return 'today';
+    if (n === 1) return 'tomorrow';
+    if (n === 30) return 'in 1 month';
+    if (n % 7 === 0) return n === 7 ? 'in 1 week' : `in ${n / 7} weeks`;
+    return `in ${n} days`;
+  }
+
+  // Splits a budget bar into parts that add up to 100. The parts are what the money
+  // is: within budget, over budget, and (when pausing) the purchase in question.
+  function budgetParts(spent, budget, amount = 0) {
+    const total = Math.max(budget, spent + amount) || 1;
+    const within = Math.min(spent, budget), over = Math.max(0, spent - budget);
+    const buyWithin = Math.min(amount, Math.max(0, budget - spent));
+    return [
+      { kind: 'within', value: within },
+      { kind: 'over', value: over },
+      { kind: 'buy', value: over > 0 ? amount : buyWithin },
+      { kind: 'buyOver', value: over > 0 ? 0 : amount - buyWithin },
+    ].filter(p => p.value > 0).map(p => ({ ...p, pct: (p.value / total) * 100 }));
+  }
+
+  // --- Pausing and holds ---
+
+  // Whether a button's text means "buy this right away". Not "Buy now, pay later" links.
+  function isBuyNowLabel(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    return t.length <= 300 && /^buy (it )?now\b(?!,? pay)/i.test(t);
+  }
+
+  function shouldPause({ settings, price, hold }) {
+    if (!settings.pause) return false;
+    if (hold?.status === 'due') return false; // the wait is over, let it through
+    if (hold?.status === 'waiting') return true;
+    if (price == null) return true;
+    return price >= settings.pauseMin;
+  }
+
+  function makeHold({ asin, title, price, symbol, origin, days }, now = Date.now()) {
+    return {
+      id: `${asin}_${now}`, asin, title, price: price ?? null, symbol, origin,
+      url: `${origin}/dp/${asin}`,
+      addedAt: now, dueAt: now + days * DAY,
+      status: 'waiting', // waiting | due | bought | skipped
+      priceNow: null, checkedAt: null,
+    };
+  }
+
+  function activeHold(holds, asin) {
+    return (holds || []).find(h => h.asin === asin && (h.status === 'waiting' || h.status === 'due')) || null;
+  }
+
+  function holdsSummary(holds) {
+    const by = s => (holds || []).filter(h => h.status === s);
+    // Skipping the same product again does not save the money twice.
+    const skipped = new Map();
+    for (const h of by('skipped')) skipped.set(`${h.origin}|${h.asin}`, h);
+    const totals = {}; // by currency symbol, because holds can come from different sites
+    for (const h of skipped.values()) totals[h.symbol] = (totals[h.symbol] || 0) + (h.price || 0);
+    return {
+      due: by('due').sort((a, b) => a.dueAt - b.dueAt),
+      waiting: by('waiting').sort((a, b) => a.dueAt - b.dueAt),
+      skippedCount: skipped.size,
+      skippedTotals: totals,
+    };
+  }
+
+  // The user went ahead and bought these: stop reminding, and no longer count them as skipped.
+  function markBought(holds, origin, asins) {
+    return (holds || []).map(h => (h.origin === origin && asins.includes(h.asin) && h.status !== 'bought' ? { ...h, status: 'bought' } : h));
+  }
+
+  // Finds held items that turned up in later orders, such as ones bought on a phone.
+  // Orders from the day of the hold are ignored: they may have come before it.
+  function heldAsinsOrdered(holds, orders, origin) {
+    const site = Object.values(ordersForSite(orders, origin)).filter(o => o.date && !o.cancelled);
+    return (holds || [])
+      .filter(h => h.origin === origin && (h.status === 'waiting' || h.status === 'due'))
+      .filter(h => site.some(o => o.asins?.includes(h.asin) && o.date > ymd(new Date(h.addedAt))))
+      .map(h => h.asin);
+  }
+
+  // Opens a pre-filled Google Calendar event at 9:00 on the due date.
+  function calendarUrl(hold) {
+    const day = ymd(new Date(hold.dueAt)).replace(/-/g, '');
+    const price = hold.price != null ? ` Price when held: ${fmtMoney(hold.symbol, hold.price)}.` : '';
+    const params = new URLSearchParams({
+      action: 'TEMPLATE',
+      text: `Still want this? ${hold.title.slice(0, 80)}`,
+      dates: `${day}T090000/${day}T091500`,
+      details: `You put this on hold with CartWatch.${price}\n${hold.url}`,
+    });
+    return `https://calendar.google.com/calendar/render?${params}`;
+  }
+
+  // --- Export ---
+
+  function orderStatus(o) {
+    if (o.cancelled) return 'Cancelled';
+    if (isReturnPending(o)) return 'Return in progress';
+    if (o.refundUnknown && !(o.refundedAmount > 0)) return 'Partly refunded, amount not shown by Amazon';
+    if (o.refundedAmount > 0) return (o.refundedAmount >= o.amount ? 'Refunded' : 'Partly refunded') + (o.refundToBalance > 0 ? ' to Amazon balance' : '');
+    if (isFreeOfCharge(o)) return 'Nothing charged to card';
+    return '';
+  }
+
+  // optional columns are left out when no order in the range has a value for them.
+  const EXPORT_COLUMNS = [
+    { title: 'Date', get: o => o.date },
+    { title: 'Order ID', get: o => o.id || '' },
+    { title: 'Items', get: o => orderNames(o).join('; ') },
+    { title: 'Number of items', get: o => orderNames(o).length },
+    { title: 'Category (estimated)', get: o => orderCategory(o) },
+    { title: 'Subscribe & Save', optional: true, get: (o, ctx) => (isSubscribed(o, ctx.subs) ? 'Yes' : '') },
+    { title: 'Recipient', optional: true, get: o => o.shipTo || '' },
+    { title: 'Payment method', optional: true, get: o => o.paymentMethod || '' },
+    { title: 'Order total', get: o => (o.amount || 0).toFixed(2) },
+    { title: 'Paid from balance', optional: true, get: o => (o.paidFromBalance ? o.paidFromBalance.toFixed(2) : '') },
+    { title: 'Refunded', get: o => (o.refundedAmount || 0).toFixed(2) },
+    { title: 'Net', get: o => netAmount(o).toFixed(2) },
+    { title: 'Status', get: o => orderStatus(o) },
+    { title: 'Order link', get: (o, ctx) => (o.id ? orderUrl(ctx.origin, o.id) : '') },
+  ];
+
+  const orderNames = o => (o.productNames?.length ? o.productNames : [o.productName].filter(Boolean));
+  const orderUrl = (origin, id) => `${origin}/gp/your-account/order-details?orderID=${encodeURIComponent(id)}`;
+
+  // Returns { header, rows, net } for the orders from one month to another, oldest first.
+  function exportTable(orders, fromYm, toYm, ctx) {
+    const list = Object.values(orders || {})
+      .filter(o => { const m = o.date?.slice(0, 7); return m && m >= fromYm && m <= toYm; })
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const full = list.map(o => EXPORT_COLUMNS.map(c => c.get(o, ctx)));
+    const keep = EXPORT_COLUMNS.map((c, i) => !c.optional || full.some(r => r[i]));
+    return {
+      header: EXPORT_COLUMNS.filter((c, i) => keep[i]).map(c => c.title),
+      rows: full.map(r => r.filter((v, i) => keep[i])),
+      net: list.reduce((t, o) => t + netAmount(o), 0),
+    };
+  }
+
+  // Text that starts like a formula gets a leading quote so a spreadsheet shows it as text.
+  const safeCell = v => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+
+  function toCsv({ header, rows }) {
+    return [header, ...rows]
+      .map(r => r.map(v => { const s = safeCell(String(v)); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(','))
+      .join('\r\n');
+  }
+
+  function toTsv({ header, rows }) {
+    return [header, ...rows]
+      .map(r => r.map(v => safeCell(String(v).replace(/[\t\r\n]+/g, ' '))).join('\t'))
+      .join('\n');
+  }
+
+  return {
+    DAY, LOCALE, ORIGINS, DEFAULT_SETTINGS, settingsFor, balanceKind, balanceKey, mergeBalance, matchBalance, applyBalance, refundedToCard, fullPrice,
+    ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
+    monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
+    asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
+    isBuyNowLabel, shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
+    categorize, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
+  };
+})();
+
+if (typeof module !== 'undefined') module.exports = globalThis.CartWatchLib;

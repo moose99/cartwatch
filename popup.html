@@ -7,44 +7,293 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="tab-bar">
-    <button class="tab-btn tab-active" data-tab="orders">Orders</button>
-    <button class="tab-btn" data-tab="trends">Trends</button>
+  <nav class="tab-bar" aria-label="Sections">
+    <button class="tab-btn tab-active" data-tab="orders" data-icon="box">Orders</button>
+    <button class="tab-btn" data-tab="trends" data-icon="chart">Trends</button>
+    <button class="tab-btn" data-tab="holds" data-icon="pause">Holds</button>
+    <button class="tab-btn" data-tab="returns" data-icon="back">Returns</button>
+    <button class="tab-btn" data-tab="prices" data-icon="tag">Prices</button>
+  </nav>
+
+  <!-- Orders -->
+  <main id="tab-orders" class="tab-content">
+    <header class="head">
+      <div class="head-row">
+        <div class="month-nav">
+          <button id="prev-month" class="nav-btn" aria-label="Previous month" data-icon="left" data-size="17"></button>
+          <span id="month-label" class="month-label"></span>
+          <button id="next-month" class="nav-btn" aria-label="Next month" data-icon="right" data-size="17"></button>
+        </div>
+        <button id="budget-edit" class="pill"><span id="budget-label">Set a budget</span></button>
+        <label id="budget-form" class="pill budget-form" hidden>
+          <span>Budget</span><span id="currency-symbol">$</span>
+          <input type="number" id="budget-input" min="0" step="10" placeholder="0" aria-label="Monthly budget">
+        </label>
+      </div>
+      <h1 id="orders-headline" class="headline headline-xl"></h1>
+      <p id="orders-sub" class="sub"></p>
+      <div id="orders-bar" class="bar-wrap"></div>
+    </header>
+    <div class="toolbar">
+      <div class="menu-wrap">
+        <button id="people-btn" class="chip"></button>
+        <div id="people-menu" class="menu" hidden></div>
+      </div>
+      <div class="menu-wrap">
+        <button id="show-btn" class="chip"></button>
+        <div id="show-menu" class="menu" hidden>
+          <label class="menu-check"><input type="checkbox" id="hide-cancelled"><span>Hide cancelled</span></label>
+          <label class="menu-check" title="Hides orders fully refunded to your card. Partly refunded orders, and refunds to your Amazon balance, stay because they still count as spending."><input type="checkbox" id="hide-refunded"><span>Hide refunded to card</span></label>
+          <div id="payment-checks" class="menu-section" hidden></div>
+        </div>
+      </div>
+      <label class="sort-wrap" data-icon="sort" data-size="15">
+        <select id="orders-sort" aria-label="Sort orders">
+          <option value="date-desc">Newest first</option>
+          <option value="date-asc">Oldest first</option>
+          <option value="amount-desc">Highest first</option>
+          <option value="amount-asc">Lowest first</option>
+        </select>
+      </label>
+    </div>
+    <div id="orders-list" class="scroll"></div>
+  </main>
+
+  <!-- Trends -->
+  <main id="tab-trends" class="tab-content" style="display:none">
+    <header class="head">
+      <div class="head-row">
+        <div class="menu-wrap">
+          <button id="trends-people-btn" class="pill"></button>
+          <div id="trends-people-menu" class="menu" hidden></div>
+        </div>
+        <div class="range" role="group" aria-label="Period">
+          <button class="range-btn range-active" data-months="3" aria-pressed="true">3 months</button>
+          <button class="range-btn" data-months="6" aria-pressed="false">6</button>
+          <button class="range-btn" data-months="12" aria-pressed="false">12</button>
+        </div>
+      </div>
+      <h1 id="trends-headline" class="headline headline-l"></h1>
+      <p id="trends-sub" class="sub"></p>
+    </header>
+    <div class="scroll trends-body">
+      <div id="trends-chart"></div>
+      <table class="trends-table">
+        <thead>
+          <tr>
+            <th scope="col"><button data-sort="month">Month</button></th>
+            <th scope="col" class="num"><button data-sort="orders">Orders</button></th>
+            <th scope="col" class="num"><button data-sort="total">Total</button></th>
+            <th scope="col" class="num" id="trends-budget-col">Budget</th>
+          </tr>
+        </thead>
+        <tbody id="trends-tbody"></tbody>
+      </table>
+      <div id="trends-stats" class="stats"></div>
+    </div>
+  </main>
+
+  <!-- Holds -->
+  <main id="tab-holds" class="tab-content" style="display:none">
+    <header class="head">
+      <h1 id="holds-headline" class="headline headline-l"></h1>
+      <p class="sub"><span id="holds-count"></span><br><span id="holds-summary"></span></p>
+    </header>
+    <div class="scroll">
+      <ul id="holds-list" class="plain"></ul>
+      <div id="reminders-row" class="note-card" style="display:none">
+        <span>Get a reminder on this computer when a hold ends.</span>
+        <button id="reminders-btn" class="btn btn-line btn-s">Turn on</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Returns -->
+  <main id="tab-returns" class="tab-content" style="display:none">
+    <header class="head">
+      <h1 id="returns-headline" class="headline headline-l"></h1>
+      <p id="returns-sub" class="sub"></p>
+      <div class="head-card">
+        <span><span class="head-card-label">Refunded so far</span><span id="returns-refunded-total" class="head-card-value">--</span></span>
+        <a id="returns-link" class="btn btn-white" target="_blank" rel="noopener" href="#" data-icon="open" data-size="15">Open Amazon returns</a>
+      </div>
+    </header>
+    <div class="toolbar" hidden>
+      <div class="menu-wrap">
+        <button id="returns-people-btn" class="chip"></button>
+        <div id="returns-people-menu" class="menu" hidden></div>
+      </div>
+    </div>
+    <div id="returns-list" class="scroll"></div>
+  </main>
+
+  <!-- Prices -->
+  <main id="tab-prices" class="tab-content" style="display:none">
+    <header class="head">
+      <div class="head-row">
+        <h1 class="headline headline-m">Price check</h1>
+        <button id="prices-scan" class="pill">Scan 12 months</button>
+      </div>
+      <p class="sub">Items you frequently purchase.</p>
+      <label class="search" data-icon="search" data-size="16">
+        <input type="search" id="prices-search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
+      </label>
+    </header>
+    <div class="toolbar toolbar-wrap">
+      <div class="menu-wrap">
+        <button id="prices-people-btn" class="chip"></button>
+        <div id="prices-people-menu" class="menu" hidden></div>
+      </div>
+      <label class="chip chip-select">
+        <select id="prices-sort" aria-label="Sort by">
+          <option value="increase">Biggest increase</option>
+          <option value="name">Name, A to Z</option>
+        </select>
+      </label>
+      <button id="prices-subs" class="chip" aria-pressed="false">Subscribe &amp; Save</button>
+    </div>
+    <div class="scroll">
+      <div id="prices-aside" class="aside" hidden>
+        <span id="prices-aside-text"></span>
+        <button id="prices-review" class="btn btn-line btn-s"></button>
+      </div>
+      <ul id="prices-list" class="plain"></ul>
+      <p id="prices-hidden" class="list-foot" hidden></p>
+      <p class="list-foot">Compares order totals, tax included. <a id="subs-link" target="_blank" rel="noopener" href="#">Open Subscribe &amp; Save</a></p>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <p id="scan-progress" class="scan-note" role="status" style="display:none"></p>
+    <div class="footer-row">
+      <button id="scan-btn" class="scan-btn" data-icon="refresh" data-size="17"><span id="scan-label">Update orders</span></button>
+      <span id="last-scan" class="last-scan"></span>
+      <a class="foot-icon foot-coffee" href="https://buymeacoffee.com/mthamer" target="_blank" rel="noopener" aria-label="Buy me a coffee" title="Buy me a coffee" data-icon="cup" data-size="20"></a>
+      <button id="settings-btn" class="foot-icon" aria-label="Settings" title="Settings" data-icon="sliders" data-size="20"></button>
+      <div class="menu-wrap">
+        <button id="more-btn" class="foot-icon" aria-label="More" title="More" data-icon="dots" data-size="20"></button>
+        <div id="more-menu" class="menu menu-up" hidden>
+          <button id="export-btn" class="menu-item">Export orders</button>
+          <button id="play-game-btn" class="menu-item">Play a game</button>
+          <hr>
+          <button id="help-btn" class="menu-item">Help</button>
+          <a class="menu-item" href="https://chromewebstore.google.com/detail/limngcimckbjlplebehebajacgepcaca/support" target="_blank" rel="noopener">Feedback and support</a>
+          <a class="menu-item" href="https://chromewebstore.google.com/detail/cartwatch/limngcimckbjlplebehebajacgepcaca/reviews" target="_blank" rel="noopener">Leave a review</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Settings: fills the window -->
+  <section id="settings-overlay" class="screen" role="dialog" aria-label="Settings" style="display:none">
+    <header class="screen-head">
+      <button class="nav-btn overlay-close" aria-label="Back" data-icon="left" data-size="18"></button>
+      <h1>Settings</h1>
+    </header>
+    <div class="scroll screen-body">
+      <h2>Pause before you buy</h2>
+      <div class="card">
+        <label class="set-row"><span>Pause at Buy Now and checkout</span><input type="checkbox" class="switch" id="set-pause"></label>
+        <label class="set-row"><span>Only pause at or above<small>Smaller purchases go straight through, unless they're on hold.</small></span>
+          <span class="set-num"><span id="set-symbol">$</span><input type="number" id="set-pause-min" min="0" step="5"></span></label>
+        <label class="set-row"><span>Wait before you can buy anyway</span>
+          <span class="set-num"><input type="number" id="set-pause-seconds" min="0" max="120" step="5"><span>sec</span></span></label>
+      </div>
+      <h2>While you shop</h2>
+      <div class="card">
+        <label class="set-row"><span>Show the budget strip on Amazon</span><input type="checkbox" class="switch" id="set-strip"></label>
+        <label class="set-row"><span>Keep totals up to date<small>Opens your order history in a background tab for a few seconds, at most twice a day.</small></span><input type="checkbox" class="switch" id="set-refresh"></label>
+      </div>
+      <h2>Your data</h2>
+      <div class="card">
+        <div class="set-row"><span>Read every month again<small>Updates skip months that ended more than 90 days ago once they've been read. This reads all your scanned months again.</small></span><button id="reread-btn" class="btn btn-line btn-s">Read</button></div>
+        <div class="set-row"><span>Clear data<small>Your orders, budget and holds are stored only in this browser.</small></span><button id="clear-btn" class="btn btn-danger btn-s">Clear</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Export -->
+  <div id="export-overlay" class="overlay" role="dialog" aria-label="Export orders" style="display:none">
+    <div class="modal">
+      <header class="modal-head"><h1>Export orders</h1><button class="nav-btn overlay-close" aria-label="Close" data-icon="close" data-size="17"></button></header>
+      <div class="modal-body">
+        <label class="set-row"><span>Orders from</span>
+          <select id="export-range" class="field">
+            <option value="year">This year</option>
+            <option value="last">Last year</option>
+            <option value="month">This month</option>
+            <option value="all">Everything scanned</option>
+          </select>
+        </label>
+        <p id="export-summary" class="export-summary"></p>
+        <div id="export-missing" class="warn-card" style="display:none">
+          <p id="export-missing-text"></p>
+          <button id="export-scan" class="btn btn-line btn-s">Scan these months</button>
+        </div>
+        <div class="btn-row">
+          <button id="export-csv" class="btn btn-main">Download CSV</button>
+          <button id="export-copy" class="btn btn-line">Copy for spreadsheet</button>
+        </div>
+        <p id="export-status" class="fine" role="status"></p>
+        <p class="fine">Order totals include tax and shipping. Amazon's order list doesn't show sales tax separately, so CartWatch can't split it out. Categories are guessed from the item name, so check them before relying on them.</p>
+      </div>
+    </div>
   </div>
 
-  <!-- Help modal -->
-  <div id="help-overlay" class="help-overlay" style="display:none">
-    <div class="help-modal">
-      <div class="help-header">
-        <span class="help-title">About CartWatch</span>
-        <button id="help-close" class="help-close">&times;</button>
-      </div>
-      <div class="help-body">
+  <!-- Help -->
+  <div id="help-overlay" class="overlay" role="dialog" aria-label="About CartWatch" style="display:none">
+    <div class="modal">
+      <header class="modal-head"><h1>About CartWatch</h1><button class="nav-btn overlay-close" aria-label="Close" data-icon="close" data-size="17"></button></header>
+      <div class="modal-body help-body">
         <h3>What is CartWatch?</h3>
         <p>CartWatch tracks your Amazon order history and shows you how much you've spent each month against a monthly budget you set.</p>
 
         <h3>How to use it</h3>
         <ol>
-          <li>Set a monthly budget in the budget field at the top.</li>
-          <li>Click <strong>Update</strong> to scan your Amazon orders (CartWatch will auto-update on first launch). Make sure you're logged in to Amazon first.</li>
+          <li>Set a monthly budget with the <strong>Budget</strong> button at the top.</li>
+          <li>Click <strong>Update orders</strong> to scan your Amazon orders (CartWatch will auto-update on first launch). Make sure you're logged in to Amazon first.</li>
           <li>Use the <strong>&lsaquo; &rsaquo;</strong> arrows to browse previous months.</li>
-          <li>Filter by recipient or payment method using the filter panel above the order list.</li>
+          <li>Use the menus above the order list to pick people, or to hide orders that were cancelled or refunded to your card.</li>
           <li>CartWatch auto-updates when you open it if new orders have been placed since the last scan.</li>
+        </ol>
+
+        <h3>What counts as spending</h3>
+        <ol>
+          <li>Money counts when it leaves your bank or card.</li>
+          <li>Reloading your Amazon balance counts on the day you reload. What you buy with that balance then counts as $0, so nothing is counted twice.</li>
+          <li>Purchases covered by gift cards or points count as $0 too.</li>
+          <li>A refund lowers your spending when it goes to your card. A refund to your Amazon balance doesn't, because that money is still at Amazon.</li>
+        </ol>
+
+        <h3>Stopping impulse buys</h3>
+        <ol>
+          <li>A small budget strip shows what you have left while you shop on Amazon. Drag it anywhere you like.</li>
+          <li>Buy Now and Proceed to checkout pause for larger purchases, so you can skip the item or hold it for up to a month. Change this in <strong>Settings</strong>.</li>
+          <li>When a hold ends, the <strong>Holds</strong> tab asks if you still want the item and checks whether the price changed.</li>
+          <li>CartWatch works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.</li>
+        </ol>
+
+        <h3>Returns, prices and export</h3>
+        <ol>
+          <li><strong>Returns</strong> lists returns still waiting for a refund.</li>
+          <li><strong>Prices</strong> shows items you buy repeatedly, including Subscribe &amp; Save, with a small graph of what you paid each time. Items whose price barely changed are left out. Jumps that look too big to be real are set aside for you to review.</li>
+          <li><strong>Export orders</strong>, in the menu at the bottom right, saves or copies your orders for a spreadsheet or your tax records.</li>
         </ol>
 
         <h3>Supported regions</h3>
         <p>amazon.com &nbsp;&middot;&nbsp; amazon.co.uk &nbsp;&middot;&nbsp; amazon.ca &nbsp;&middot;&nbsp; amazon.com.au &nbsp;&middot;&nbsp; amazon.in</p>
+        <p>Amazon has to be set to English. On amazon.in, CartWatch can't tell whether a refund went to your Amazon Pay balance, so every refund lowers your spending.</p>
 
         <div class="help-divider"></div>
 
         <div class="help-cta">
           <p>Enjoying CartWatch? A review on the Chrome Web Store helps others find it.</p>
-          <a id="review-link" href="#" target="_blank" class="help-action-btn review-btn">&#9733; Leave a review</a>
+          <a id="review-link" href="https://chromewebstore.google.com/detail/cartwatch/limngcimckbjlplebehebajacgepcaca/reviews" target="_blank" rel="noopener" class="btn btn-line">Leave a review</a>
         </div>
 
         <div class="help-cta">
           <p>Want to support continued development of CartWatch and future apps?</p>
-          <a href="https://buymeacoffee.com/mthamer" target="_blank" class="help-action-btn coffee-btn">&#9749; Buy me a coffee</a>
+          <a href="https://buymeacoffee.com/mthamer" target="_blank" class="btn btn-line">Buy me a coffee</a>
         </div>
 
         <div class="help-divider"></div>
@@ -58,159 +307,23 @@
     </div>
   </div>
 
-  <!-- Confirm dialog -->
-  <div id="confirm-overlay" class="help-overlay" style="display:none">
-    <div class="confirm-modal">
-      <p id="confirm-message" class="confirm-message"></p>
-      <div class="confirm-actions">
-        <button id="confirm-cancel" class="confirm-btn confirm-cancel">Cancel</button>
-        <button id="confirm-ok" class="confirm-btn confirm-ok">OK</button>
+  <!-- Alerts and confirmations -->
+  <div id="confirm-overlay" class="overlay" role="alertdialog" aria-labelledby="confirm-message" style="display:none">
+    <div class="modal modal-s">
+      <div class="modal-body">
+        <p id="confirm-message" class="confirm-message"></p>
+        <div class="btn-row">
+          <button id="confirm-cancel" class="btn btn-line">Cancel</button>
+          <button id="confirm-ok" class="btn">OK</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Orders tab -->
-  <div id="tab-orders" class="tab-content">
-  <div class="month-nav">
-    <button id="prev-month" class="nav-btn" title="Previous month">&#8249;</button>
-    <span id="month-label" class="month-label"></span>
-    <button id="next-month" class="nav-btn" title="Next month">&#8250;</button>
-  </div>
-
-  <div class="budget-section">
-    <div class="budget-row">
-      <span class="label">Monthly budget</span>
-      <div class="budget-input-wrap">
-        <span class="currency" id="currency-symbol">$</span>
-        <input type="number" id="budget-input" min="0" step="10" placeholder="0">
-      </div>
-    </div>
-
-    <div class="progress-bar-wrap">
-      <div class="progress-bar" id="progress-bar">
-        <div class="progress-fill" id="progress-fill"></div>
-      </div>
-      <span class="progress-pct" id="progress-pct">0%</span>
-    </div>
-
-    <div class="amounts-row">
-      <div class="amount-block">
-        <span class="amount-value" id="spent-amount">$0.00</span>
-        <span class="amount-label">spent</span>
-      </div>
-      <div class="amount-block right">
-        <span class="amount-value" id="remaining-amount">--</span>
-        <span class="amount-label" id="remaining-label">remaining</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="orders-section">
-    <div class="orders-header">
-      <span class="label">Orders this month</span>
-      <span id="orders-header-count" class="order-count"></span>
-    </div>
-    <div class="filter-row" id="filter-row" style="display:none">
-      <div id="address-filter-section">
-        <label class="filter-all-label">
-          <input type="checkbox" id="filter-all" checked>
-          <span>All recipients</span>
-        </label>
-        <div id="card-filter-checks" class="card-filter-checks"></div>
-      </div>
-      <div id="payment-filter-section" style="display:none">
-        <label class="filter-all-label">
-          <input type="checkbox" id="filter-payments-all" checked>
-          <span>All payment methods</span>
-        </label>
-        <div id="payment-filter-checks" class="card-filter-checks"></div>
-      </div>
-    </div>
-    <div id="filter-resize-handle" class="filter-resize-handle" style="display:none"></div>
-    <div class="orders-toolbar" id="orders-toolbar">
-      <label class="hide-zero-label">
-        <input type="checkbox" id="hide-cancelled">
-        <span>Hide cancelled</span>
-      </label>
-      <div class="sort-controls">
-        <button id="sort-date" class="sort-btn sort-active">Date ↓</button>
-        <button id="sort-amount" class="sort-btn">Amount</button>
-      </div>
-      <span id="order-count" class="order-count"></span>
-    </div>
-    <ul id="orders-list" class="orders-list"></ul>
-  </div>
-  </div><!-- end #tab-orders -->
-
-  <!-- Trends tab -->
-  <div id="tab-trends" class="tab-content" style="display:none">
-    <div class="trends-controls">
-      <div class="range-btns">
-        <button class="range-btn range-active" data-months="3">Last 3 months</button>
-        <button class="range-btn" data-months="6">Last 6 months</button>
-      </div>
-    </div>
-    <div class="trends-filter" id="trends-filter" style="display:none">
-      <label class="filter-all-label">
-        <input type="checkbox" id="trends-filter-all" checked>
-        <span>All recipients</span>
-      </label>
-      <div id="trends-filter-checks" class="card-filter-checks"></div>
-    </div>
-    <div id="trends-filter-resize-handle" class="filter-resize-handle" style="display:none"></div>
-    <div class="trends-stats">
-      <div class="stat-block">
-        <span class="stat-value" id="stat-avg">--</span>
-        <span class="stat-label">Avg / month</span>
-      </div>
-      <div class="stat-block">
-        <span class="stat-value" id="stat-median">--</span>
-        <span class="stat-label">Median</span>
-      </div>
-      <div class="stat-block">
-        <span class="stat-value" id="stat-max">--</span>
-        <span class="stat-label">High</span>
-      </div>
-      <div class="stat-block">
-        <span class="stat-value" id="stat-min">--</span>
-        <span class="stat-label">Low</span>
-      </div>
-    </div>
-    <div class="trends-table-wrap">
-      <table class="trends-table">
-        <thead>
-          <tr>
-            <th data-sort="month" class="sortable">Month</th>
-            <th data-sort="orders" class="sortable col-right">Orders</th>
-            <th data-sort="total" class="sortable col-right">Total</th>
-          </tr>
-        </thead>
-        <tbody id="trends-tbody"></tbody>
-      </table>
-    </div>
-  </div><!-- end #tab-trends -->
-
-  <div class="footer">
-    <button id="scan-btn" class="scan-btn">Update Amazon Orders</button>
-    <div id="scan-bar-wrap" class="scan-bar-wrap" style="display:none">
-      <div class="scan-bar">
-        <div class="scan-bar-fill" id="scan-bar-fill"></div>
-      </div>
-    </div>
-    <div id="scan-progress" class="scan-progress" style="display:none"></div>
-    <div id="last-scan" class="last-scan"></div>
-    <button id="clear-btn" class="clear-btn">Clear data</button>
-    <div class="footer-actions">
-      <button id="play-game-btn" class="footer-btn play-btn">🎮 Play a Game</button>
-      <button id="help-btn" class="help-btn" title="Help">?</button>
-      <a href="https://buymeacoffee.com/mthamer" target="_blank" class="footer-btn donate-btn">☕ Buy me a coffee</a>
-    </div>
-    <div class="footer-actions">
-      <a href="https://chromewebstore.google.com/detail/cartwatch/limngcimckbjlplebehebajacgepcaca/reviews" target="_blank" class="footer-btn">&#9733; Reviews</a>
-      <a href="https://chromewebstore.google.com/detail/limngcimckbjlplebehebajacgepcaca/support" target="_blank" class="footer-btn">Feedback &amp; Support</a>
-    </div>
-  </div>
-
+  <script src="lib.js"></script>
+  <script src="ui.js"></script>
+  <script src="views.js"></script>
+  <script src="check-window.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

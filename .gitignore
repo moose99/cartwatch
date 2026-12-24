@@ -7,3 +7,5 @@ Thumbs.db
 .idea/
 node_modules/
 gen-icons.js
+# Browser profiles left by test runs
+tests/e2e/prof*/
