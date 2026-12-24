@@ -5,7 +5,7 @@ const https = require('https'),
   fs = require('fs'),
   assert = require('assert');
 const { chromium, EXT, OUT, tls } = require('./setup');
-const PORT = 8493,
+const PORT = 8495,
   SITE = 'https://www.amazon.com';
 
 const price = (n, cls = '') =>

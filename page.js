@@ -641,9 +641,11 @@
     });
   }
 
-  // For check.js, which tests these on real pages. It never clicks anything.
+  // For check.js and check-button.js, which test these on real pages. They never click anything.
   globalThis.CartWatchReaders = { ...globalThis.CartWatchReaders, shop: {
-    BUY_NOW, CHECKOUT, readProduct, readCartItems, readCartTotal,
+    BUY_NOW, CHECKOUT, readProduct, readCartItems, readCartTotal, findBuyNow, readPurchase,
+    settings: () => state?.settings || null,
+    wouldPause: (product, price) => L.shouldPause({ settings: state.settings, price, hold: product && L.activeHold(state.holds, product.asin) }),
     strip: () => (!state ? 'loading' : !state.settings.strip ? 'off' : root?.querySelector('.strip') ? 'shown' : 'missing'),
   } };
 

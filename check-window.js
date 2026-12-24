@@ -1,7 +1,7 @@
 // Local copies only: "Check Amazon pages" in the More menu. Opens a few real Amazon
 // pages in background tabs, one at a time, asks check.js on each whether CartWatch can
 // read it, and shows a report to copy. Loaded before popup.js, which wires the closing
-// of every overlay.
+// of every overlay. Also "Check a Buy now button", answered by check-button.js.
 
 (() => {
   if (chrome.runtime.getManifest().update_url) return;
@@ -14,7 +14,7 @@
   const status = el('p', { class: 'export-summary', role: 'status' });
   const report = el('pre', { class: 'check-report', tabIndex: 0 });
   const start = el('button', { id: 'check-start', class: 'btn btn-main', onclick: run }, 'Start');
-  const copy = el('button', { id: 'check-copy', class: 'btn btn-line', hidden: true, onclick: copyReport }, 'Copy report');
+  const copy = el('button', { id: 'check-copy', class: 'btn btn-line', hidden: true, onclick: () => copyText(report, copy, status) }, 'Copy report');
   const overlay = el('div', { id: 'check-overlay', class: 'overlay', role: 'dialog', 'aria-label': 'Check Amazon pages' },
     el('div', { class: 'modal' },
       el('header', { class: 'modal-head' }, el('h1', {}, 'Check Amazon pages'),
@@ -117,13 +117,63 @@
     copy.hidden = false;
   }
 
-  async function copyReport() {
+  async function copyText(from, button, says) {
     try {
-      await navigator.clipboard.writeText(report.textContent);
-      copy.textContent = 'Copied';
-      setTimeout(() => { copy.textContent = 'Copy report'; }, 2000);
+      await navigator.clipboard.writeText(from.textContent);
+      button.textContent = 'Copied';
+      setTimeout(() => { button.textContent = 'Copy report'; }, 2000);
     } catch (e) {
-      status.textContent = "Couldn't copy. Select the report and press Ctrl+C.";
+      says.textContent = "Couldn't copy. Select the report and press Ctrl+C.";
     }
+  }
+
+  // --- Check a Buy now button ---
+
+  const bStatus = el('p', { class: 'export-summary', role: 'status' }, 'See why a Buy now button does not pause.');
+  const bReport = el('pre', { class: 'check-report', tabIndex: 0 });
+  const bStart = el('button', { id: 'button-start', class: 'btn btn-main', onclick: runButton }, 'Start');
+  const bCopy = el('button', { id: 'button-copy', class: 'btn btn-line', hidden: true, onclick: () => copyText(bReport, bCopy, bStatus) }, 'Copy report');
+  const bOverlay = el('div', { id: 'button-overlay', class: 'overlay', role: 'dialog', 'aria-label': 'Check a Buy now button' },
+    el('div', { class: 'modal' },
+      el('header', { class: 'modal-head' }, el('h1', {}, 'Check a Buy now button'),
+        el('button', { class: 'nav-btn overlay-close', 'aria-label': 'Close', 'data-icon': 'close', 'data-size': '17' })),
+      el('div', { class: 'modal-body' }, bStatus, bReport,
+        el('div', { class: 'btn-row' }, bStart, bCopy),
+        el('p', { class: 'fine' }, 'Open the Amazon page so you can see the Buy now button. Click Start, then rest the mouse on that button for 3 seconds. Do not click it. The report has no names, products, prices or order numbers.'))));
+  bOverlay.style.display = 'none';
+  document.getElementById('confirm-overlay').before(bOverlay);
+  document.getElementById('play-game-btn').before(
+    el('button', { id: 'button-check-btn', class: 'menu-item', onclick: () => { bOverlay.style.display = 'flex'; } }, 'Check a Buy now button'));
+
+  async function runButton() {
+    bStart.disabled = true;
+    bCopy.hidden = true;
+    bReport.textContent = '';
+    bStatus.textContent = 'Now rest the mouse on Buy now for 3 seconds. Do not click it.';
+    // Only the Amazon tabs you can see: the front tab of each Chrome window.
+    const tabs = (await chrome.tabs.query({ active: true })).filter(t => Object.keys(L.ORIGINS).some(o => t.url?.startsWith(o + '/')));
+    let missing = 0;
+    const answer = await new Promise(resolve => {
+      let left = tabs.length;
+      if (!left) resolve(null);
+      for (const t of tabs) {
+        chrome.tabs.sendMessage(t.id, { type: 'checkButton' }).catch(() => { missing++; return null; }).then(a => {
+          if (a?.lines) resolve(a);
+          else if (--left === 0) resolve(null);
+        });
+      }
+    });
+    for (const t of tabs) chrome.tabs.sendMessage(t.id, { type: 'stopButtonCheck' }).catch(() => {});
+    if (answer) {
+      bReport.textContent = [`CartWatch ${chrome.runtime.getManifest().version} Dev button check, Chrome ${navigator.userAgent.match(/Chrome\/(\d+)/)?.[1] || '?'}`, ...answer.lines].join('\n');
+      bStatus.textContent = 'Done. Copy the report.';
+      bCopy.hidden = false;
+    } else {
+      bStatus.textContent = !tabs.length ? 'No Amazon page is showing. Open one, then try again.'
+        : missing ? 'Refresh the Amazon page, open the panel again, then try again.'
+          : 'The mouse was not seen on the Amazon page. Try again.';
+    }
+    bStart.textContent = 'Run again';
+    bStart.disabled = false;
   }
 })();
