@@ -67,7 +67,9 @@
       ],
       "js": [
         "lib.js",
-        "page.js"
+        "page.js",
+        "check.js",
+        "check-button.js"
       ],
       "run_at": "document_idle"
     }

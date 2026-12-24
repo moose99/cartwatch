@@ -296,5 +296,8 @@
     }
   }
 
+  // For check.js, which tests these on real pages.
+  globalThis.CartWatchReaders = { ...globalThis.CartWatchReaders, orders: { waitForDecryptedOrders, orderCards, parseOrderCard, getTotalCount, getNextUrl, isOrdersPage } };
+
   init();
 })();
