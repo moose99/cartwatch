@@ -21,6 +21,7 @@ node scanning.js  # or one at a time
 - `countries.js` - all five Amazon sites, gift card balance, Amazon not in English
 - `amazon-pages.js` - screenshots of the strip and dialogs in every state
 - `screens.js` - screenshots of every tab and window in every state
+- `check.js` - the "Check Amazon pages" report: good pages, changed pages, sign-in, nothing private in it
 - `strip.js` - dragging the strip
 - `small-purchases.js` - what pauses and what doesn't
 - `progress-export.js` - scan progress and the save window
