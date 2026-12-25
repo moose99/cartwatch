@@ -53,15 +53,22 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   assert.equal(link, await p.getAttribute('#more-menu a:last-child', 'href'));
   console.log('ok review link', link);
   await p.click('[data-tab=holds]');
-  await p.locator('.hold', { hasText: 'one' }).getByText('Remove').click();
+  assert.equal(await p.innerText('#holds-summary'), 'When you decide not to buy something, the money you kept will show here.');
+  await p.screenshot({ path: OUT + '/holds-before.png' });
+  await p.locator('.hold', { hasText: 'one' }).getByText("Don't buy it").click();
   await p.waitForTimeout(300);
   const left = (await sw.evaluate(() => chrome.storage.local.get('holds'))).holds;
   assert.deepEqual(
-    left.map(x => x.id),
-    ['two'],
+    left.map(x => [x.id, x.status]),
+    [['one', 'skipped'], ['two', 'waiting']],
   );
-  assert((await p.innerText('#holds-summary')).startsWith('Items you skip'));
-  console.log('ok Remove takes it off without counting it as skipped');
+  assert.equal(await p.locator('.hold').count(), 1);
+  assert.equal(await p.innerText('#holds-headline'), '$7.00 on hold');
+  assert.equal(await p.innerText('#holds-summary'), 'You kept $5.00 by not buying 1 item.');
+  await p.screenshot({ path: OUT + '/holds-after.png' });
+  await sw.evaluate(h => chrome.storage.local.set({ holds: h }), [{ ...h('three', null), status: 'skipped' }, h('two', 7)]);
+  await p.waitForFunction(() => document.querySelector('#holds-summary').textContent === 'You decided not to buy 1 item.');
+  console.log("ok Don't buy it takes it off the list and adds up the money kept");
   await p.click('[data-tab=prices]');
   await p.waitForTimeout(200);
   assert(await p.locator('#prices-people-btn').isHidden());

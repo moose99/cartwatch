@@ -19,7 +19,7 @@ STOP IMPULSE BUYS
 • When a larger purchase would leave 25% or less of your budget, or put you over, Buy Now and Proceed to checkout pause first and show what it does to your month
 • Not sure? Hold the item for 2 days, 1 week, 2 weeks or 1 month
 • When the wait is over, CartWatch asks if you still want it and checks whether the price changed
-• See the total of everything you decided to skip
+• See how much money you kept by not buying
 
 KNOW WHERE YOUR MONEY GOES
 • Monthly spending against your budget, after refunds

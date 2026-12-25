@@ -181,7 +181,7 @@ a.item:hover { background: var(--panel); }
 .hold-when.good { color: var(--under-text); font-weight: 500; }
 .hold-when.bad { color: var(--over-text); font-weight: 500; }
 .hold-price { font: 700 19px/1.2 var(--display); }
-.hold-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 13px; }
+.hold-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 13px; }
 .hold-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin-top: 7px; }
 
 /* Returns */
