@@ -8,17 +8,17 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // pauseMin: the smallest purchase worth pausing for, unless the user picks their own.
   // balancePage: whether the site has a gift card balance page. India uses Amazon Pay.
   const ORIGINS = {
-    'https://www.amazon.com':    { symbol: '$', label: 'USD', pauseMin: 25, balancePage: true },
-    'https://www.amazon.co.uk':  { symbol: '£', label: 'GBP', pauseMin: 20, balancePage: true },
-    'https://www.amazon.ca':     { symbol: '$', label: 'CAD', pauseMin: 35, balancePage: true },
-    'https://www.amazon.com.au': { symbol: '$', label: 'AUD', pauseMin: 35, balancePage: true },
-    'https://www.amazon.in':     { symbol: '₹', label: 'INR', pauseMin: 1000, balancePage: false },
+    'https://www.amazon.com':    { symbol: '$', label: 'USD', pauseMin: 15, balancePage: true },
+    'https://www.amazon.co.uk':  { symbol: '£', label: 'GBP', pauseMin: 10, balancePage: true },
+    'https://www.amazon.ca':     { symbol: '$', label: 'CAD', pauseMin: 20, balancePage: true },
+    'https://www.amazon.com.au': { symbol: '$', label: 'AUD', pauseMin: 20, balancePage: true },
+    'https://www.amazon.in':     { symbol: '₹', label: 'INR', pauseMin: 1500, balancePage: false },
   };
 
   const DEFAULT_SETTINGS = {
     strip: true,        // show the budget strip on Amazon pages
     pause: true,        // pause at Buy Now and Proceed to checkout
-    pauseMin: 25,       // only pause at or above this price, over budget or not
+    pauseMin: 15,       // only pause at or above this price, over budget or not
     pauseSeconds: 10,   // wait before "Buy anyway" can be clicked
     autoRefresh: true,  // refresh order totals in the background while on Amazon
   };

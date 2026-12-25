@@ -4,7 +4,7 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   assert = require('assert');
 let items = [
   ['B0MILK0001', 'Condensed Milk', 3.79],
-  ['B0GUMMY001', 'Gummies', 16.92],
+  ['B0GUMMY001', 'Gummies', 8.92],
 ];
 https
   .createServer(tls(), (q, r) => {
@@ -72,7 +72,7 @@ https
   await strip();
   await p.click('[name=proceedToRetailCheckout]');
   await p.waitForURL('**/checkout*');
-  console.log('ok $20.71 cart goes through');
+  console.log('ok $12.71 cart goes through');
   items.push(['B0OIL00001', 'Olive Oil', 10.78]);
   await p.goto(B + '/cart');
   await strip();
@@ -81,7 +81,7 @@ https
   await p.locator('.items input').first().check();
   await p.locator('.days button').first().click();
   await p.waitForTimeout(400);
-  console.log('ok $31.49 cart pauses, milk held');
+  console.log('ok $23.49 cart pauses, milk held');
   items = items.slice(0, 2);
   await p.goto(B + '/cart');
   await strip();

@@ -39,8 +39,8 @@ const real = (now, other) => `<div id="ride-side-sheet" class="closes" role="dia
   <div>${option('NEW', true, actions(1))}${option('SNS', false, actions(2))}</div></div></div></div></div>`;
 
 const PAGES = {
-  '/real': grid + real('33.00', '15.50'),
-  '/real-cheap': grid + real('15.50', '33.00'),
+  '/real': grid + real('33.00', '12.50'),
+  '/real-cheap': grid + real('12.50', '33.00'),
   '/gp/buyagain': grid + panel(),
   '/cheap': grid + panel({ now: '12.00' }),
   '/abutton': grid + panel({ button: `<div class="buy">${aButton('Buy now')}</div>` }),

@@ -121,9 +121,9 @@ test('when to pause', () => {
   const settings = L.DEFAULT_SETTINGS;
   const pause = o => L.shouldPause({ settings, ...o });
   assert.equal(pause({ price: 10 }), false);
-  assert.equal(pause({ price: 25 }), true);
+  assert.equal(pause({ price: 15 }), true);
   assert.equal(pause({ price: null }), true);
-  assert.equal(pause({ price: 24.99 }), false); // small purchases never pause, even over budget
+  assert.equal(pause({ price: 14.99 }), false); // small purchases never pause, even over budget
   assert.equal(pause({ price: 500, hold: { status: 'due' } }), false);
   assert.equal(pause({ price: 5, hold: { status: 'waiting' } }), true);
   assert.equal(pause({ price: 500, settings: { ...settings, pause: false } }), false);
@@ -310,9 +310,12 @@ test('money and settings follow each Amazon site', () => {
   assert.equal(L.cartTotalFromText('Subtotal (3 items): ₹1,299'), 1299);
   for (const d of ['21 December 2026', 'December 21, 2026', '21 Dec 2026', '21 Dec. 2026', 'Mon, 21 Dec 2026']) assert.equal(L.parseOrderDate(d), '2026-12-21', d);
   assert.equal(L.parseOrderDate('9 Sept 2026'), '2026-09-09');
-  assert.equal(L.settingsFor('https://www.amazon.in', {}).pauseMin, 1000);
+  // About $15 US everywhere, in round numbers.
+  assert.deepEqual(Object.values(L.ORIGINS).map(o => [o.label, o.pauseMin]), [['USD', 15], ['GBP', 10], ['CAD', 20], ['AUD', 20], ['INR', 1500]]);
+  assert.equal(L.settingsFor('https://www.amazon.in', {}).pauseMin, 1500);
   assert.equal(L.settingsFor('https://www.amazon.in', { pauseMin: 500 }).pauseMin, 500);
-  assert.equal(L.settingsFor('https://www.amazon.com', undefined).pauseMin, 25);
+  assert.equal(L.settingsFor('https://www.amazon.com', undefined).pauseMin, 15);
+  assert.equal(L.settingsFor('https://www.amazon.com', { pauseMin: 25 }).pauseMin, 25); // a saved limit is kept
 });
 
 test('refunds to the Amazon balance are matched to orders and still count as spending', () => {
