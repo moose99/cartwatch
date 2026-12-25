@@ -519,7 +519,7 @@
     let focusTarget;
     if (kind !== 'hold') {
       focusTarget = el('button', { class: 'main skip', onclick: () => { if (product) recordSkip(product, amount); closeDialog(); } },
-        kind === 'cart' ? 'Go back' : amount === null ? 'Skip it' : `Skip it and keep ${money(amount)}`);
+        kind === 'cart' ? 'Go back without buying' : amount === null ? 'Skip it' : `Skip it and keep ${money(amount)}`);
       body.append(focusTarget);
     }
 
@@ -527,7 +527,7 @@
       if (kind !== 'hold') body.append(el('div', { class: 'lbl' }, 'Or hold it and decide later'));
       const days = dayButtons(n => { addHolds([product], n); closeDialog(); });
       body.append(days);
-      focusTarget ||= days.firstChild;
+      focusTarget ||= days.querySelector('button');
     }
     if (kind === 'buy' && !product) body.append(el('p', { class: 'note' }, 'To hold it instead, open the item\'s own Amazon page and click "Hold this for later" in the CartWatch box.'));
     if (kind === 'cart') body.append(...cartHoldSection(items, head, body));
@@ -581,12 +581,15 @@
 
   // The four waiting times, each with the date it ends.
   function dayButtons(onPick) {
+    // A hold that cannot be saved must not look as if it was, so don't offer one.
+    const refresh = () => el('p', { class: 'note', role: 'alert' }, 'CartWatch was just updated. Refresh this page to put items on hold.');
+    if (!connected()) return refresh();
     const days = el('div', { class: 'days' }, ...HOLD_CHOICES.map(([n, label]) => el('button', { onclick: () => pick(n, label) }, label,
       el('span', {}, new Date(Date.now() + n * L.DAY).toLocaleDateString(L.LOCALE, { weekday: 'short', month: 'short', day: 'numeric' })))));
-    // A hold that cannot be saved must not look as if it was.
+    // The update can also come while the buttons are showing.
     const pick = (n, label) => {
       if (connected()) onPick(n, label);
-      else days.replaceWith(el('p', { class: 'note', role: 'alert' }, 'CartWatch was just updated. Refresh this page to put items on hold.'));
+      else days.replaceWith(refresh());
     };
     return days;
   }

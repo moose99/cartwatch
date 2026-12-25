@@ -120,8 +120,6 @@ globalThis.CartWatchViews = (() => {
       ? `You've skipped ${s.skippedCount} ${s.skippedCount === 1 ? 'item' : 'items'} worth ${sumText(s.skippedTotals)}.`
       : 'Items you skip will be added up here.';
     $('holds-list').replaceChildren(...active.map(holdRow));
-    const on = await chrome.permissions.contains({ permissions: ['notifications'] });
-    $('reminders-row').style.display = on ? 'none' : '';
   }
 
   // --- Returns ---
@@ -363,8 +361,19 @@ globalThis.CartWatchViews = (() => {
       const { settings } = await get({ settings: {} });
       await chrome.storage.local.set({ settings: { ...settings, ...patch } });
     };
+    // Notifications are on exactly when Chrome has given permission, so nothing is saved for them.
+    const notify = { permissions: ['notifications'] };
+    const showNotify = async () => { $('set-notify').checked = await chrome.permissions.contains(notify); };
+    $('set-notify').addEventListener('change', async e => {
+      try {
+        await (e.target.checked ? chrome.permissions.request(notify) : chrome.permissions.remove(notify));
+      } finally {
+        await showNotify(); // back to off if the user said no
+      }
+    });
     $('settings-btn').addEventListener('click', async () => {
       const { settings, symbol } = await getData();
+      await showNotify();
       for (const [id, key] of Object.entries(checks)) $(id).checked = settings[key];
       for (const [id, [key]] of Object.entries(numbers)) $(id).value = settings[key];
       $('set-symbol').textContent = symbol;
@@ -395,10 +404,6 @@ globalThis.CartWatchViews = (() => {
     initExport();
     initSettings();
     $('reread-btn').addEventListener('click', readEverything);
-    $('reminders-btn').addEventListener('click', async () => {
-      await chrome.permissions.request({ permissions: ['notifications'] });
-      renderHolds();
-    });
     UI.wireMenu($('returns-people-btn'), $('returns-people-menu'));
     UI.wireMenu($('prices-people-btn'), $('prices-people-menu'));
     $('prices-search').addEventListener('input', renderPrices);

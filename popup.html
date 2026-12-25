@@ -101,10 +101,6 @@
     </header>
     <div class="scroll">
       <ul id="holds-list" class="plain"></ul>
-      <div id="reminders-row" class="note-card" style="display:none">
-        <span>Get a reminder on this computer when a hold ends.</span>
-        <button id="reminders-btn" class="btn btn-line btn-s">Turn on</button>
-      </div>
     </div>
   </main>
 
@@ -198,6 +194,7 @@
           <span class="set-num"><span id="set-symbol">$</span><input type="number" id="set-pause-min" min="0" step="5"></span></label>
         <label class="set-row"><span>Wait before you can buy anyway</span>
           <span class="set-num"><input type="number" id="set-pause-seconds" min="0" max="120" step="5"><span>sec</span></span></label>
+        <label class="set-row"><span>Show a notification when a hold ends<small>Chrome may ask for your permission first.</small></span><input type="checkbox" class="switch" id="set-notify"></label>
       </div>
       <h2>While you shop</h2>
       <div class="card">
@@ -269,7 +266,7 @@
         <ol>
           <li>A small budget strip shows what you have left while you shop on Amazon. Drag it anywhere you like.</li>
           <li>Buy Now and Proceed to checkout pause for larger purchases, so you can skip the item or hold it for up to a month. Change this in <strong>Settings</strong>.</li>
-          <li>When a hold ends, the <strong>Holds</strong> tab asks if you still want the item and checks whether the price changed.</li>
+          <li>When a hold ends, the <strong>Holds</strong> tab asks if you still want the item and checks whether the price changed. For a notification too, turn it on in <strong>Settings</strong>.</li>
           <li>CartWatch works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.</li>
         </ol>
 
