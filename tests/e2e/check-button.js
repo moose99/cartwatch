@@ -42,7 +42,7 @@ https
   });
   const sw = c.serviceWorkers()[0] || (await c.waitForEvent('serviceworker'));
   await sw.evaluate(() => { autoRefresh = async () => {}; beginScan = async () => {}; });
-  await sw.evaluate(s => chrome.storage.local.set({ budget: 500, amazonOrigin: s }), SITE);
+  await sw.evaluate(s => chrome.storage.local.set({ budget: 500, amazonOrigin: s, orders: { a: { id: 'a', date: new Date().toLocaleDateString('en-CA'), amount: 450, origin: s } } }), SITE);
   await c.grantPermissions(['clipboard-read', 'clipboard-write']);
   // The CartWatch window is a window of its own, so the Amazon tab stays in front.
   const [w] = await Promise.all([c.waitForEvent('page'), sw.evaluate(() => openWatchWindow())]);
@@ -74,7 +74,7 @@ https
 
   let t = await run('/gp/buyagain/Pat-Example', true);
   assert.match(t, /tried and stopped: yes/);
-  assert.match(t, /Recognized as Buy now: yes[^]*Price: not read[^]*Would pause: yes/);
+  assert.match(t, /Recognized as Buy now: yes[^]*Price: not read[^]*Budget: would reach the pause level[^]*Would pause: yes/);
   assert.match(t, /1\. button id="t" class="new-buy"/);
   assert.match(t, /Prices are in:\nb class="cost" in div class="cost-box"/);
   await w.click('#button-copy');

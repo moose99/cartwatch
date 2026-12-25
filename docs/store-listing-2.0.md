@@ -16,10 +16,10 @@ Spending more on Amazon than you meant to? CartWatch shows what's left in your m
 
 STOP IMPULSE BUYS
 • See your budget on every Amazon page
-• For larger purchases, Buy Now and Proceed to checkout pause first and show what the purchase does to your month
+• When a larger purchase brings you close to your budget, or over it, Buy Now and Proceed to checkout pause first and show what it does to your month
 • Not sure? Hold the item for 2 days, 1 week, 2 weeks or 1 month
 • When the wait is over, CartWatch asks if you still want it and checks whether the price changed
-• See the total of everything you decided to skip
+• See how much money you kept by not buying
 
 KNOW WHERE YOUR MONEY GOES
 • Monthly spending against your budget, after refunds
@@ -40,7 +40,7 @@ PRIVATE
 GOOD TO KNOW
 • Works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.
 • Money counts when it leaves your bank or card. Balance reloads count when you buy them; purchases paid with your balance, a gift card or points count as $0.
-• You're always in control: change the minimum amount or turn off the pause in Settings.
+• You're always in control: choose how close to your budget the pause starts, change the minimum amount, or turn the pause off in Settings.
 • Supports amazon.com, amazon.co.uk, amazon.ca, amazon.com.au and amazon.in, in English.
 
 CartWatch is an independent project and is not affiliated with Amazon.
@@ -48,7 +48,7 @@ CartWatch is an independent project and is not affiliated with Amazon.
 ## Permission explanations (Privacy tab)
 
 - **alarms** (new): checks twice an hour whether an item on hold has reached the date the user picked.
-- **notifications** (new, optional): shows a reminder when a hold ends. Only requested if the user clicks "Turn on".
+- **notifications** (new, optional): shows a notification when a hold ends. Only requested if the user turns on "Show a notification when a hold ends" in Settings.
 - **Amazon site access** (same sites as before, now used on more pages): shows the budget strip, pauses purchase buttons, reads order history and gift card balance activity (when the user asks, and by itself at most twice a day unless turned off in Settings), and checks the price of items on hold.
 
 ## Before publishing

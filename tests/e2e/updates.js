@@ -146,6 +146,9 @@ const srv = https
   d = await get();
   for (const o of Object.values(d.orders)) assert.equal(await net(o), 200);
   assert.equal(d.recheck, null);
+  await set({ budgetAsked: true });
+  await pop.reload();
+  await S(500);
   await pop.click('[data-tab=trends]');
   assert((await pop.innerText('#trends-headline')).startsWith('$200'));
   await idle();
@@ -158,7 +161,7 @@ const srv = https
 
   // A page left open while CartWatch updates. Last, because it restarts the extension.
   await sw.evaluate(() => chrome.storage.local.clear());
-  await set({ settings: { pauseSeconds: 0 }, budget: 1000, amazonOrigin: SITE });
+  await set({ settings: { pauseSeconds: 0 }, budget: 500, amazonOrigin: SITE });
   const open = async () => {
     const p = await c.newPage();
     await p.goto(SITE + '/x/dp/B0LAMP0001');
@@ -180,6 +183,12 @@ const srv = https
   assert.equal(await skip.locator('.strip.min').count(), 0);
   await skip.click('#buy-now-button');
   await skip.waitForSelector('.dlg');
+  // Opened after the update: waiting times that can't be saved are not offered.
+  assert.equal(await skip.locator('.days').count(), 0);
+  assert((await skip.innerText('.dlg')).includes('Refresh this page'));
+  await skip.keyboard.press('Escape');
+  await skip.click('.strip .hold');
+  assert((await skip.innerText('.dlg')).includes('Refresh this page'));
   await hold.click('.days button >> nth=0');
   assert((await hold.innerText('.dlg')).includes('Refresh this page'));
   await hold.click('.any');

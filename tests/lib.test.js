@@ -117,16 +117,45 @@ test('price is read correctly from real Amazon markup with a list price', () => 
   assert.equal(L.parsePriceFromHtml(html), 262.4);
 });
 
+test('long product names are shortened at a sensible point', () => {
+  const short = L.shortTitle;
+  assert.equal(short('Acme Lamp'), 'Acme Lamp');
+  assert.equal(short('Acme Whey Protein Bars, Cookies & Cream, 2.8 oz bars (Pack of 12), 20g of protein'), 'Acme Whey Protein Bars, Cookies & Cream');
+  assert.equal(short('ACME Blueberry Bars Flavored with 20g Protein, Bars, 2.12 oz, 12 Count'), 'ACME Blueberry Bars Flavored with 20g Protein');
+  assert.equal(short('Acme Brand - Presto Ultra-Strong Premium Paper Towels, 12 Rolls'), 'Acme Brand - Presto Ultra-Strong Premium Paper...');
+  assert.equal(short('Acme Stainless Steel Water Bottle That Comes with the Lid You Want'), 'Acme Stainless Steel Water Bottle That Comes...');
+  assert(short('x'.repeat(200)).length <= 51);
+  assert.equal(short(null), '');
+});
+
 test('when to pause', () => {
   const settings = L.DEFAULT_SETTINGS;
-  const pause = o => L.shouldPause({ settings, ...o });
+  const left = (remaining, budget = 100) => ({ budget, remaining });
+  const pause = o => L.shouldPause({ settings, summary: left(-5), ...o });
   assert.equal(pause({ price: 10 }), false);
-  assert.equal(pause({ price: 25 }), true);
+  assert.equal(pause({ price: 15 }), true);
   assert.equal(pause({ price: null }), true);
-  assert.equal(pause({ price: 24.99 }), false); // small purchases never pause, even over budget
+  assert.equal(pause({ price: 14.99 }), false); // small purchases never pause, even over budget
   assert.equal(pause({ price: 500, hold: { status: 'due' } }), false);
   assert.equal(pause({ price: 5, hold: { status: 'waiting' } }), true);
   assert.equal(pause({ price: 500, settings: { ...settings, pause: false } }), false);
+  // Only when it would leave a quarter of the budget or less.
+  assert.equal(pause({ price: 20, summary: left(100) }), false);
+  assert.equal(pause({ price: 20, summary: left(45.01) }), false);
+  assert.equal(pause({ price: 20, summary: left(45) }), true);
+  assert.equal(pause({ price: 33.1, summary: left(100 - 41.9) }), true); // exactly 25 left, despite rounding
+  assert.equal(pause({ price: 120, summary: left(100) }), true);
+  assert.equal(pause({ price: null, summary: left(60) }), false);
+  assert.equal(pause({ price: null, summary: left(25) }), true);
+  // The level can be changed.
+  const at = (pauseAt, price, remaining) => pause({ price, summary: left(remaining), settings: { ...settings, pauseAt } });
+  assert.deepEqual([at(50, 20, 70.01), at(50, 20, 70)], [false, true]);
+  assert.deepEqual([at(100, 20, 20.01), at(100, 20, 20)], [false, true]);
+  assert.deepEqual([at(0, 20, 100), at(0, 20, 150), at(0, 14.99, 100), at(0, null, 100)], [true, true, false, true]);
+  // Without a budget, only items on hold pause.
+  assert.equal(pause({ price: 500, summary: null }), false);
+  assert.equal(pause({ price: null, summary: null }), false);
+  assert.equal(pause({ price: 5, summary: null, hold: { status: 'waiting' } }), true);
 });
 
 test('holds, totals and the calendar link', () => {
@@ -310,9 +339,12 @@ test('money and settings follow each Amazon site', () => {
   assert.equal(L.cartTotalFromText('Subtotal (3 items): ₹1,299'), 1299);
   for (const d of ['21 December 2026', 'December 21, 2026', '21 Dec 2026', '21 Dec. 2026', 'Mon, 21 Dec 2026']) assert.equal(L.parseOrderDate(d), '2026-12-21', d);
   assert.equal(L.parseOrderDate('9 Sept 2026'), '2026-09-09');
-  assert.equal(L.settingsFor('https://www.amazon.in', {}).pauseMin, 1000);
+  // About $15 US everywhere, in round numbers.
+  assert.deepEqual(Object.values(L.ORIGINS).map(o => [o.label, o.pauseMin]), [['USD', 15], ['GBP', 10], ['CAD', 20], ['AUD', 20], ['INR', 1500]]);
+  assert.equal(L.settingsFor('https://www.amazon.in', {}).pauseMin, 1500);
   assert.equal(L.settingsFor('https://www.amazon.in', { pauseMin: 500 }).pauseMin, 500);
-  assert.equal(L.settingsFor('https://www.amazon.com', undefined).pauseMin, 25);
+  assert.equal(L.settingsFor('https://www.amazon.com', undefined).pauseMin, 15);
+  assert.equal(L.settingsFor('https://www.amazon.com', { pauseMin: 25 }).pauseMin, 25); // a saved limit is kept
 });
 
 test('refunds to the Amazon balance are matched to orders and still count as spending', () => {

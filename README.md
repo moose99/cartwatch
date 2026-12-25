@@ -9,7 +9,7 @@ Chrome MV3 extension that tracks Amazon spending against a monthly budget and pa
 - `manifest.json` - MV3 manifest
 - `lib.js` - Shared logic with no page or extension dependencies (dates, money, returns, holds, export)
 - `background.js` - Service worker; drives the scan via a background browser tab, plus hold reminders and price checks
-- `page.js` - Injected into Amazon pages; budget strip and the pause at Buy Now and checkout
+- `page.js` - Injected into Amazon pages; budget strip and the pause at Buy Now and checkout when a purchase gets close to the budget
 - `content.js` - Injected into order-list pages; scrapes order cards and sends data to background
 - `balance.js` - Injected into the gift card balance page; reads which orders and refunds used the balance
 - `popup.js` / `popup.html` / `popup.css` - UI: budget progress bar, order list, recipient and payment filters, trends

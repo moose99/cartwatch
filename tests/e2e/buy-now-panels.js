@@ -39,8 +39,8 @@ const real = (now, other) => `<div id="ride-side-sheet" class="closes" role="dia
   <div>${option('NEW', true, actions(1))}${option('SNS', false, actions(2))}</div></div></div></div></div>`;
 
 const PAGES = {
-  '/real': grid + real('33.00', '15.50'),
-  '/real-cheap': grid + real('15.50', '33.00'),
+  '/real': grid + real('33.00', '12.50'),
+  '/real-cheap': grid + real('12.50', '33.00'),
   '/gp/buyagain': grid + panel(),
   '/cheap': grid + panel({ now: '12.00' }),
   '/abutton': grid + panel({ button: `<div class="buy">${aButton('Buy now')}</div>` }),
@@ -78,7 +78,9 @@ const srv = https
   const sw = c.serviceWorkers()[0] || (await c.waitForEvent('serviceworker'));
   const set = o => sw.evaluate(o => chrome.storage.local.set(o), o);
   const holds = () => sw.evaluate(async () => (await chrome.storage.local.get({ holds: [] })).holds);
-  await set({ budget: 100, amazonOrigin: SITE, settings: { pauseSeconds: 0 } });
+  // Already close to the budget, so size alone decides what pauses.
+  const spent = { a: { id: 'a', date: new Date().toLocaleDateString('en-CA'), amount: 80, origin: SITE } };
+  await set({ orders: spent, budget: 100, amazonOrigin: SITE, settings: { pauseSeconds: 0 } });
   const p = await c.newPage(),
     errs = [];
   p.setDefaultTimeout(6000);

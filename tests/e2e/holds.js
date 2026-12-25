@@ -35,6 +35,7 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
       beginScan = async () => {};
       await chrome.storage.local.set({
         holds,
+        budgetAsked: true,
         amazonOrigin: O,
         orders: {
           a: { id: 'a', date: '2026-01-05', amount: 10, origin: O, productNames: ['Acme Tea'], shipTo: 'Pat' },
@@ -53,19 +54,74 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   assert.equal(link, await p.getAttribute('#more-menu a:last-child', 'href'));
   console.log('ok review link', link);
   await p.click('[data-tab=holds]');
-  await p.locator('.hold', { hasText: 'one' }).getByText('Remove').click();
+  assert.equal(await p.innerText('#holds-summary'), 'When you decide not to buy something, the money you kept will show here.');
+  await p.screenshot({ path: OUT + '/holds-before.png' });
+  await p.locator('.hold', { hasText: 'one' }).getByText("Don't buy it").click();
   await p.waitForTimeout(300);
   const left = (await sw.evaluate(() => chrome.storage.local.get('holds'))).holds;
   assert.deepEqual(
-    left.map(x => x.id),
-    ['two'],
+    left.map(x => [x.id, x.status]),
+    [['one', 'skipped'], ['two', 'waiting']],
   );
-  assert((await p.innerText('#holds-summary')).startsWith('Items you skip'));
-  console.log('ok Remove takes it off without counting it as skipped');
+  assert.equal(await p.locator('.hold').count(), 1);
+  assert.equal(await p.innerText('#holds-headline'), '$7.00 on hold');
+  assert.equal(await p.innerText('#holds-summary'), 'You kept $5.00 by not buying 1 item.');
+  await p.screenshot({ path: OUT + '/holds-after.png' });
+  await sw.evaluate(h => chrome.storage.local.set({ holds: h }), [{ ...h('three', null), status: 'skipped' }, h('two', 7)]);
+  await p.waitForFunction(() => document.querySelector('#holds-summary').textContent === 'You decided not to buy 1 item.');
+  console.log("ok Don't buy it takes it off the list and adds up the money kept");
   await p.click('[data-tab=prices]');
   await p.waitForTimeout(200);
   assert(await p.locator('#prices-people-btn').isHidden());
   console.log('ok one buyer: no people filter;', await p.getAttribute('.price-chart', 'aria-label'));
+  // Chrome's own permission question can't be answered here, so a stand-in answers it.
+  await p.evaluate(() => {
+    window.granted = false;
+    window.answer = false;
+    chrome.permissions.contains = async () => window.granted;
+    chrome.permissions.request = async () => (window.granted = window.answer);
+    chrome.permissions.remove = async () => !(window.granted = false);
+  });
+  const notify = p.locator('#set-notify');
+  const flip = async (answer, want) => {
+    await p.evaluate(a => { window.answer = a; }, answer);
+    await notify.click();
+    await p.waitForTimeout(200);
+    assert.equal(await notify.isChecked(), want);
+    assert.equal(await p.evaluate(() => window.granted), want);
+  };
+  await p.setViewportSize({ width: 420, height: 620 });
+  await p.click('#settings-btn');
+  await p.waitForTimeout(200);
+  assert.equal(await notify.isChecked(), false);
+  await p.screenshot({ path: OUT + '/settings-notify.png' });
+  await flip(false, false);
+  await flip(true, true);
+  await p.keyboard.press('Escape');
+  await p.click('#settings-btn');
+  await p.waitForTimeout(200);
+  assert.equal(await notify.isChecked(), true);
+  await flip(true, false);
+  console.log('ok the notification switch turns on, off, and back to off when Chrome is told no');
+  // After notifications are turned off, Chrome keeps the API but refuses every call.
+  const ended = await sw.evaluate(async () => {
+    checkHoldPrice = async () => null;
+    const made = [];
+    let allowed = false;
+    Object.defineProperty(chrome, 'notifications', { configurable: true, value: { create: id => { if (!allowed) throw new Error('refused'); made.push(id); } } });
+    chrome.permissions.contains = async () => allowed;
+    const finish = async () => {
+      const { holds } = await chrome.storage.local.get('holds');
+      await chrome.storage.local.set({ holds: ['x', 'y'].map(id => ({ ...holds[0], id, status: 'waiting', dueAt: Date.now() - 1000 })) });
+      await checkHolds();
+      return (await chrome.storage.local.get('holds')).holds.map(h => h.status);
+    };
+    const off = await finish(), madeOff = made.length;
+    allowed = true;
+    return { off, madeOff, on: await finish(), made };
+  });
+  assert.deepEqual(ended, { off: ['due', 'due'], madeOff: 0, on: ['due', 'due'], made: ['x', 'y'] });
+  console.log('ok holds end with notifications off, and each one notifies when they are on');
   console.log('errors', errs);
   await c.close();
 })().catch(e => {

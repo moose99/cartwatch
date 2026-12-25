@@ -24,10 +24,11 @@ node scanning.js  # or one at a time
 - `check.js` - the "Check Amazon pages" report: good pages, changed pages, sign-in, nothing private in it
 - `check-button.js` - the "Check a Buy now button" report: panel, frame, closed-off part, stopped clicks, nothing private in it
 - `strip.js` - dragging the strip
+- `welcome.js` - the budget offered when the window opens without one
 - `small-purchases.js` - what pauses and what doesn't
 - `progress-export.js` - scan progress and the save window
 - `updates.js` - pages left open during an update, cancelled items, clearing data, older months after 1.3.3
-- `holds.js` - removing a hold, review link
+- `holds.js` - removing a hold, the notification switch, review link
 - `buy-now-panels.js` - Buy Now buttons outside the product page, such as the side panel on Buy Again
 
 The mock pages copy Amazon's layout as it was in December 2026. Passing here does not

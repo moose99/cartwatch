@@ -54,11 +54,6 @@ globalThis.CartWatchViews = (() => {
     await chrome.storage.local.set({ holds: holds.map(h => (h.id === id ? { ...h, ...patch } : h)) });
   }
 
-  async function removeHold(id) {
-    const { holds } = await get({ holds: [] });
-    await chrome.storage.local.set({ holds: holds.filter(h => h.id !== id) });
-  }
-
   // What the last price check found. Nothing to say until there has been one.
   function priceLine(h) {
     if (h.price === null) return el('div', { class: 'hold-when' }, 'No price was shown when you held this.');
@@ -93,8 +88,7 @@ globalThis.CartWatchViews = (() => {
           priceLine(h)),
         h.price !== null && el('span', { class: 'hold-price' }, L.fmtMoney(h.symbol, h.price))),
       el('div', { class: 'hold-main' },
-        btn('Skip it', () => patchHold(h.id, { status: 'skipped' }), 'btn-main'),
-        btn('Remove', () => removeHold(h.id), 'btn-line')),
+        btn("Don't buy it", () => patchHold(h.id, { status: 'skipped' }), 'btn-main')),
       el('div', { class: 'hold-links' },
         extLink(h.url, 'open', 'Open on Amazon'),
         act('tag', checking.has(h.id) ? 'Checking...' : 'Check price', () => checkPrice(h), checking.has(h.id)),
@@ -116,12 +110,12 @@ globalThis.CartWatchViews = (() => {
     $('holds-count').textContent = !n ? 'On an Amazon product page, click "Hold this for later".'
       : s.due.length ? `${s.due.length === 1 ? '1 item is' : `${s.due.length} items are`} ready for a decision.`
       : `${n === 1 ? "1 item you haven't" : `${n} items you haven't`} paid for.`;
-    $('holds-summary').textContent = s.skippedCount
-      ? `You've skipped ${s.skippedCount} ${s.skippedCount === 1 ? 'item' : 'items'} worth ${sumText(s.skippedTotals)}.`
-      : 'Items you skip will be added up here.';
+    // An item held without a price can't add to the money kept.
+    const kept = Object.fromEntries(Object.entries(s.skippedTotals).filter(([, sum]) => sum > 0));
+    const items = `${s.skippedCount} ${s.skippedCount === 1 ? 'item' : 'items'}`;
+    $('holds-summary').textContent = !s.skippedCount ? 'When you decide not to buy something, the money you kept will show here.'
+      : Object.keys(kept).length ? `You kept ${sumText(kept)} by not buying ${items}.` : `You decided not to buy ${items}.`;
     $('holds-list').replaceChildren(...active.map(holdRow));
-    const on = await chrome.permissions.contains({ permissions: ['notifications'] });
-    $('reminders-row').style.display = on ? 'none' : '';
   }
 
   // --- Returns ---
@@ -363,10 +357,30 @@ globalThis.CartWatchViews = (() => {
       const { settings } = await get({ settings: {} });
       await chrome.storage.local.set({ settings: { ...settings, ...patch } });
     };
+    // Notifications are on exactly when Chrome has given permission, so nothing is saved for them.
+    const notify = { permissions: ['notifications'] };
+    const showNotify = async () => { $('set-notify').checked = await chrome.permissions.contains(notify); };
+    $('set-notify').addEventListener('change', async e => {
+      try {
+        await (e.target.checked ? chrome.permissions.request(notify) : chrome.permissions.remove(notify));
+      } finally {
+        await showNotify(); // back to off if the user said no
+      }
+    });
+    const slider = $('set-pause-at');
+    const showPauseAt = () => {
+      $('set-pause-at-text').textContent = `${slider.value}%`;
+      slider.setAttribute('aria-valuetext', `${slider.value}% of your budget`);
+    };
+    slider.addEventListener('input', showPauseAt);
+    slider.addEventListener('change', () => save({ pauseAt: Number(slider.value) }));
     $('settings-btn').addEventListener('click', async () => {
       const { settings, symbol } = await getData();
+      await showNotify();
       for (const [id, key] of Object.entries(checks)) $(id).checked = settings[key];
       for (const [id, [key]] of Object.entries(numbers)) $(id).value = settings[key];
+      $('set-pause-at').value = settings.pauseAt;
+      showPauseAt();
       $('set-symbol').textContent = symbol;
       $('settings-overlay').style.display = 'flex';
     });
@@ -395,10 +409,6 @@ globalThis.CartWatchViews = (() => {
     initExport();
     initSettings();
     $('reread-btn').addEventListener('click', readEverything);
-    $('reminders-btn').addEventListener('click', async () => {
-      await chrome.permissions.request({ permissions: ['notifications'] });
-      renderHolds();
-    });
     UI.wireMenu($('returns-people-btn'), $('returns-people-menu'));
     UI.wireMenu($('prices-people-btn'), $('prices-people-menu'));
     $('prices-search').addEventListener('input', renderPrices);

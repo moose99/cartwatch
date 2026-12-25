@@ -73,7 +73,7 @@
     const out = [`Page: ${address(location.href)}`];
     if (!R) return { lines: [...out, 'PROBLEM: CartWatch did not start on this page'] };
     const s = R.settings();
-    out.push(s ? `Settings: pause ${s.pause ? 'on' : 'OFF'}, at or above ${s.pauseMin}` : 'PROBLEM: CartWatch settings have not loaded');
+    out.push(s ? `Settings: pause ${s.pause ? 'on' : 'OFF'}, at or above ${s.pauseMin}, from ${s.pauseAt}% of the budget` : 'PROBLEM: CartWatch settings have not loaded');
     out.push(`A click was tried and stopped: ${blocked ? 'yes' : 'no'}`);
 
     const notes = [], point = deepest(seen.target, seen.x, seen.y, notes);
@@ -90,6 +90,7 @@
         price = amount === null ? null : L.fmtMoney(L.ORIGINS[location.origin].symbol, amount);
         out.push(`Product: ${product ? 'read' : 'not read'}`,
           `Price: ${amount === null ? 'not read' : amount >= s.pauseMin ? 'read, high enough to pause' : 'read, BELOW the minimum'}`,
+          `Budget: ${R.budget(amount)}`,
           `Would pause: ${R.wouldPause(product, amount) ? 'yes' : 'NO'}`);
       }
     } catch (e) { out.push(`PROBLEM: the pause failed (${e?.name || 'error'})`); }

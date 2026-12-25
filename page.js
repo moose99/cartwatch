@@ -300,6 +300,8 @@
     .any { height: 42px; flex-shrink: 0; padding: 0 16px; border: 1px solid #AEBBB3; border-radius: 10px; font-weight: 600; }
     .any:hover:not(:disabled) { background: var(--chip); }
     .any:disabled { background: var(--chip); border-color: var(--chip); color: #5A6A63; cursor: default; }
+    h2.long { font-size: 24px; line-height: 1.2; }
+    .held { margin: 0 0 14px; padding-left: 18px; }
     @media (max-width: 480px) { .days { grid-template-columns: repeat(2, minmax(0, 1fr)); } h2 { font-size: 24px; } }
   `;
 
@@ -462,7 +464,7 @@
       const { product, amount } = buy ? readPurchase(buy) : { product: null, amount: readCartTotal(checkout, items) };
       const hold = product && L.activeHold(state.holds, product.asin);
       // A cart holding something you chose to wait on pauses too, however small the total.
-      if (!L.shouldPause({ settings: state.settings, price: amount, hold: hold || waitingIn(items)[0] })) {
+      if (!L.shouldPause({ settings: state.settings, summary: state.summary, price: amount, hold: hold || waitingIn(items)[0] })) {
         if (hold) markBought([product.asin]);
         return;
       }
@@ -519,7 +521,7 @@
     let focusTarget;
     if (kind !== 'hold') {
       focusTarget = el('button', { class: 'main skip', onclick: () => { if (product) recordSkip(product, amount); closeDialog(); } },
-        kind === 'cart' ? 'Go back' : amount === null ? 'Skip it' : `Skip it and keep ${money(amount)}`);
+        kind === 'cart' ? 'Cancel checkout' : amount === null ? 'Skip it' : `Skip it and keep ${money(amount)}`);
       body.append(focusTarget);
     }
 
@@ -527,7 +529,7 @@
       if (kind !== 'hold') body.append(el('div', { class: 'lbl' }, 'Or hold it and decide later'));
       const days = dayButtons(n => { addHolds([product], n); closeDialog(); });
       body.append(days);
-      focusTarget ||= days.firstChild;
+      focusTarget ||= days.querySelector('button');
     }
     if (kind === 'buy' && !product) body.append(el('p', { class: 'note' }, 'To hold it instead, open the item\'s own Amazon page and click "Hold this for later" in the CartWatch box.'));
     if (kind === 'cart') body.append(...cartHoldSection(items, head, body));
@@ -581,21 +583,29 @@
 
   // The four waiting times, each with the date it ends.
   function dayButtons(onPick) {
+    // A hold that cannot be saved must not look as if it was, so don't offer one.
+    const refresh = () => el('p', { class: 'note', role: 'alert' }, 'CartWatch was just updated. Refresh this page to put items on hold.');
+    if (!connected()) return refresh();
     const days = el('div', { class: 'days' }, ...HOLD_CHOICES.map(([n, label]) => el('button', { onclick: () => pick(n, label) }, label,
       el('span', {}, new Date(Date.now() + n * L.DAY).toLocaleDateString(L.LOCALE, { weekday: 'short', month: 'short', day: 'numeric' })))));
-    // A hold that cannot be saved must not look as if it was.
+    // The update can also come while the buttons are showing.
     const pick = (n, label) => {
       if (connected()) onPick(n, label);
-      else days.replaceWith(el('p', { class: 'note', role: 'alert' }, 'CartWatch was just updated. Refresh this page to put items on hold.'));
+      else days.replaceWith(refresh());
     };
     return days;
   }
+
+  // The cart itself, where each item has "Save for later". Not the page Amazon shows
+  // after "Add to cart", which is /cart/smart-wagon.
+  const CART_PATH = '/gp/cart/view.html';
+  const onCartPage = () => /\/(gp\/cart\/view\.html|cart)(\/ref=[^/]*)?\/?$/.test(location.pathname);
 
   // Lets the user put cart items on hold. CartWatch never edits the cart itself, so
   // afterwards it explains how to keep the held items out of this order.
   function cartHoldSection(items, head, body) {
     const free = items.filter(i => !L.activeHold(state.holds, i.asin));
-    const label = el('div', { class: 'lbl' }, 'Or hold something and decide later');
+    const label = el('div', { class: 'lbl' }, 'Put an item on hold and decide later if you want to buy it');
     if (!free.length) {
       return items.length ? [] : [label, el('p', { class: 'note' }, 'Open the item\'s Amazon page and click "Hold this for later" in the CartWatch box.')];
     }
@@ -604,11 +614,14 @@
       const chosen = free.filter((i, k) => boxes[k].checked);
       addHolds(chosen, n);
       const one = chosen.length === 1;
-      const done = el('button', { class: 'main skip', onclick: closeDialog }, 'Back to my cart');
-      head.replaceChildren(head.firstChild, el('h2', {}, `${one ? '1 item' : `${chosen.length} items`} on hold for ${text}`));
-      body.replaceChildren(
-        el('p', { class: 'note' }, `${one ? "It's" : "They're"} still in your cart. Click "Save for later" under ${one ? 'it' : 'each one'} so ${one ? "it isn't" : "they aren't"} part of this order. CartWatch will ask you again when the time is up.`),
-        done);
+      const here = onCartPage(), it = one ? 'it' : 'them';
+      const done = el('button', { class: 'main skip', onclick: () => { closeDialog(); if (!here) location.assign(origin + CART_PATH); } },
+        here ? 'Back to my cart' : 'Open my cart');
+      head.replaceChildren(head.firstChild, el('h2', { class: one ? 'long' : '' }, `${one ? L.shortTitle(chosen[0].title) : `${chosen.length} items`} on hold for ${text}`));
+      body.replaceChildren(...[
+        !one && el('ul', { class: 'held' }, ...chosen.map(c => el('li', { title: c.title }, L.shortTitle(c.title)))),
+        el('p', { class: 'note' }, `${one ? 'This is' : 'These are'} still in your Amazon cart, so you'd buy ${it} if you check out now. To leave ${it} out, ${here ? '' : 'open your cart and '}click "Save for later" under ${one ? 'it' : 'each one'}. CartWatch will ask you again when the time is up.`),
+        done].filter(Boolean));
       done.focus();
     });
     const sync = () => { const none = !boxes.some(b => b.checked); for (const b of days.children) b.disabled = none; };
@@ -647,7 +660,8 @@
   globalThis.CartWatchReaders = { ...globalThis.CartWatchReaders, shop: {
     BUY_NOW, CHECKOUT, readProduct, readCartItems, readCartTotal, findBuyNow, readPurchase,
     settings: () => state?.settings || null,
-    wouldPause: (product, price) => L.shouldPause({ settings: state.settings, price, hold: product && L.activeHold(state.holds, product.asin) }),
+    budget: price => (!state.summary ? 'not set for this site' : L.reachesLimit(state.summary, price, state.settings.pauseAt) ? 'would reach the pause level' : 'would stay BELOW the pause level'),
+    wouldPause: (product, price) => L.shouldPause({ settings: state.settings, summary: state.summary, price, hold: product && L.activeHold(state.holds, product.asin) }),
     strip: () => (!state ? 'loading' : !state.settings.strip ? 'off' : root?.querySelector('.strip') ? 'shown' : 'missing'),
   } };
 
