@@ -123,7 +123,7 @@ const srv = https
   await new Promise(r => setTimeout(r, 1500));
   await idle();
   await pop.click('#budget-edit');
-  await pop.fill('#budget-input', '400');
+  await pop.fill('#budget-input', '300');
   await pop.press('#budget-input', 'Enter');
   await wait(async () => ((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1] === '$296.50');
   ok('first scan and total: $296.50 (partial refund included)');

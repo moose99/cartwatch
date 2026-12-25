@@ -119,7 +119,8 @@ test('price is read correctly from real Amazon markup with a list price', () => 
 
 test('when to pause', () => {
   const settings = L.DEFAULT_SETTINGS;
-  const pause = o => L.shouldPause({ settings, ...o });
+  const left = (remaining, budget = 100) => ({ budget, remaining });
+  const pause = o => L.shouldPause({ settings, summary: left(-5), ...o });
   assert.equal(pause({ price: 10 }), false);
   assert.equal(pause({ price: 15 }), true);
   assert.equal(pause({ price: null }), true);
@@ -127,6 +128,18 @@ test('when to pause', () => {
   assert.equal(pause({ price: 500, hold: { status: 'due' } }), false);
   assert.equal(pause({ price: 5, hold: { status: 'waiting' } }), true);
   assert.equal(pause({ price: 500, settings: { ...settings, pause: false } }), false);
+  // Only when it would leave a quarter of the budget or less.
+  assert.equal(pause({ price: 20, summary: left(100) }), false);
+  assert.equal(pause({ price: 20, summary: left(45.01) }), false);
+  assert.equal(pause({ price: 20, summary: left(45) }), true);
+  assert.equal(pause({ price: 33.1, summary: left(100 - 41.9) }), true); // exactly 25 left, despite rounding
+  assert.equal(pause({ price: 120, summary: left(100) }), true);
+  assert.equal(pause({ price: null, summary: left(60) }), false);
+  assert.equal(pause({ price: null, summary: left(25) }), true);
+  // Without a budget, only items on hold pause.
+  assert.equal(pause({ price: 500, summary: null }), false);
+  assert.equal(pause({ price: null, summary: null }), false);
+  assert.equal(pause({ price: 5, summary: null, hold: { status: 'waiting' } }), true);
 });
 
 test('holds, totals and the calendar link', () => {

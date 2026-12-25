@@ -90,6 +90,31 @@ https
   console.log((await p.innerText('.dlg')).replace(/\n+/g, ' | '));
   await p.setViewportSize({ width: 900, height: 760 });
   await p.screenshot({ path: OUT + '/small.png' });
+  // Larger purchases pause only when they would leave a quarter of the budget or less.
+  const S = 'https://www.amazon.com';
+  const set = o => sw.evaluate(o => chrome.storage.local.set(o), o);
+  const spent = n => ({ a: { id: 'a', date: d, amount: n, status: 'delivered', origin: S, items: ['x'] } });
+  const checkout = async (what, state, pauses) => {
+    await set({ holds: [], amazonOrigin: S, budget: 100, ...state });
+    await p.goto(B + '/cart');
+    // Without a budget the cart has no strip to wait for.
+    if (state.budget === 0 || state.amazonOrigin) await p.waitForTimeout(700);
+    else await strip();
+    await p.click('[name=proceedToRetailCheckout]');
+    if (pauses) await p.waitForSelector('.dlg');
+    else await p.waitForURL('**/checkout*');
+    console.log(`ok ${what}`);
+  };
+  items = [['B0TEA00001', 'Acme Tea', 30]];
+  await checkout('$30 cart that leaves $25.01 of $100 goes through', { orders: spent(44.99) }, false);
+  await checkout('$30 cart that leaves $25 of $100 pauses', { orders: spent(45) }, true);
+  items = [['B0TENT0001', 'Acme Tent', 120]];
+  await checkout('$120 cart pauses with nothing spent yet', { orders: {} }, true);
+  await checkout('no budget: goes through', { orders: spent(500), budget: 0 }, false);
+  await checkout('budget for another Amazon site: goes through', { orders: spent(500), amazonOrigin: 'https://www.amazon.co.uk' }, false);
+  const hold = { id: 'h', asin: 'B0TENT0001', title: 'Acme Tent', price: 120, symbol: '$', origin: S, url: S, status: 'waiting', addedAt: Date.now(), dueAt: Date.now() + 9e8, priceNow: null, checkedAt: null };
+  await checkout('no budget: an item on hold still pauses', { orders: {}, budget: 0, holds: [hold] }, true);
+  if (errs.length) throw Error(errs.join());
   console.log('errors', errs);
   await c.close();
   process.exit();

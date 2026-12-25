@@ -479,12 +479,19 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return t.length <= 300 && /^buy (it )?now\b(?!,? pay)/i.test(t);
   }
 
-  function shouldPause({ settings, price, hold }) {
+  // Whether a purchase would leave a quarter of the budget or less, or go over it.
+  // Without a price, only what is already spent counts. Compared in whole cents.
+  function nearBudget(summary, price) {
+    if (!summary) return false; // no budget set, or it belongs to another Amazon site
+    return Math.round((summary.remaining - (price ?? 0)) * 100) <= Math.round(summary.budget * 25);
+  }
+
+  function shouldPause({ settings, price, hold, summary }) {
     if (!settings.pause) return false;
     if (hold?.status === 'due') return false; // the wait is over, let it through
     if (hold?.status === 'waiting') return true;
-    if (price == null) return true;
-    return price >= settings.pauseMin;
+    if (price != null && price < settings.pauseMin) return false;
+    return nearBudget(summary, price);
   }
 
   function makeHold({ asin, title, price, symbol, origin, days }, now = Date.now()) {
@@ -610,7 +617,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
-    isBuyNowLabel, shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
+    isBuyNowLabel, nearBudget, shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();

@@ -462,7 +462,7 @@
       const { product, amount } = buy ? readPurchase(buy) : { product: null, amount: readCartTotal(checkout, items) };
       const hold = product && L.activeHold(state.holds, product.asin);
       // A cart holding something you chose to wait on pauses too, however small the total.
-      if (!L.shouldPause({ settings: state.settings, price: amount, hold: hold || waitingIn(items)[0] })) {
+      if (!L.shouldPause({ settings: state.settings, summary: state.summary, price: amount, hold: hold || waitingIn(items)[0] })) {
         if (hold) markBought([product.asin]);
         return;
       }
@@ -647,7 +647,8 @@
   globalThis.CartWatchReaders = { ...globalThis.CartWatchReaders, shop: {
     BUY_NOW, CHECKOUT, readProduct, readCartItems, readCartTotal, findBuyNow, readPurchase,
     settings: () => state?.settings || null,
-    wouldPause: (product, price) => L.shouldPause({ settings: state.settings, price, hold: product && L.activeHold(state.holds, product.asin) }),
+    budget: price => (!state.summary ? 'not set for this site' : L.nearBudget(state.summary, price) ? 'would leave 25% or less' : 'would leave MORE than 25%'),
+    wouldPause: (product, price) => L.shouldPause({ settings: state.settings, summary: state.summary, price, hold: product && L.activeHold(state.holds, product.asin) }),
     strip: () => (!state ? 'loading' : !state.settings.strip ? 'off' : root?.querySelector('.strip') ? 'shown' : 'missing'),
   } };
 

@@ -90,6 +90,7 @@
         price = amount === null ? null : L.fmtMoney(L.ORIGINS[location.origin].symbol, amount);
         out.push(`Product: ${product ? 'read' : 'not read'}`,
           `Price: ${amount === null ? 'not read' : amount >= s.pauseMin ? 'read, high enough to pause' : 'read, BELOW the minimum'}`,
+          `Budget: ${R.budget(amount)}`,
           `Would pause: ${R.wouldPause(product, amount) ? 'yes' : 'NO'}`);
       }
     } catch (e) { out.push(`PROBLEM: the pause failed (${e?.name || 'error'})`); }

@@ -158,7 +158,7 @@ const srv = https
 
   // A page left open while CartWatch updates. Last, because it restarts the extension.
   await sw.evaluate(() => chrome.storage.local.clear());
-  await set({ settings: { pauseSeconds: 0 }, budget: 1000, amazonOrigin: SITE });
+  await set({ settings: { pauseSeconds: 0 }, budget: 500, amazonOrigin: SITE });
   const open = async () => {
     const p = await c.newPage();
     await p.goto(SITE + '/x/dp/B0LAMP0001');
