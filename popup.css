@@ -183,8 +183,6 @@ a.item:hover { background: var(--panel); }
 .hold-price { font: 700 19px/1.2 var(--display); }
 .hold-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 13px; }
 .hold-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin-top: 7px; }
-.note-card { display: flex; align-items: center; gap: 12px; margin: 16px; padding: 12px 12px 12px 14px; border-radius: 12px; background: var(--panel); }
-.note-card span { flex: 1; }
 
 /* Returns */
 .head-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; padding: 12px 12px 12px 14px; border-radius: 12px; background: var(--brand-2); }
