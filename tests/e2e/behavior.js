@@ -76,7 +76,7 @@ const srv = https
       return page(
         `<h1 id="productTitle">Walnut Lamp</h1><div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">$500.00</span></span></div><input type="hidden" id="ASIN" value="${m[1]}"><form action="/bought"><input id="buy-now-button" type="submit" value="Buy Now"></form>`,
       );
-    if (u.pathname === '/cart')
+    if (['/cart', '/cart/smart-wagon', '/gp/cart/view.html'].includes(u.pathname))
       return page(
         (cart === 'full'
           ? `<div data-asin="B0CARTAAA1" data-itemtype="active" data-price="99.99" data-quantity="1"><span class="sc-product-title">Acme Whey Protein, Unflavored, 5 lb</span></div><div data-asin="B0CARTBBB2" data-itemtype="active" data-price="24.50" data-quantity="2"><span class="sc-product-title">Pure Maple Syrup, 32 oz</span></div><div data-asin="B0SAVED003" data-itemtype="saved" data-price="5"><span class="sc-product-title">Saved thing</span></div>`
@@ -136,6 +136,7 @@ const srv = https
   await load();
   await idle();
   await S(200);
+  await pop.click('#welcome-later');
   await pop.click('#budget-edit');
   await pop.fill('#budget-input', '400');
   await pop.press('#budget-input', 'Enter');
@@ -337,12 +338,34 @@ const srv = https
   await S(200);
   console.log('     after: ' + (await a.innerText('.dlg')).replace(/\n+/g, ' | '));
   await a.screenshot({ path: OUT + '/r5.png' });
+  assert.equal(await a.innerText('.dhead h2'), 'Pure Maple Syrup, 32 oz on hold for 2 weeks');
+  assert.doesNotMatch(await a.innerText('.dbody'), /open your cart/);
   await a.click('.skip');
   const hs = (await get('holds')).holds;
   assert.equal(hs.length, 1);
   assert.equal(hs[0].price, 24.5);
   assert(a.url().endsWith('/cart'));
   ok('cart: total read, item held for 2 weeks');
+  // The page Amazon shows after "Add to cart" has no "Save for later".
+  await set({ holds: [] });
+  await a.goto('https://www.amazon.com/cart/smart-wagon?ref=x');
+  await a.waitForSelector('.strip');
+  await a.click('[name=proceedToRetailCheckout]');
+  assert.match(await a.innerText('.dlg'), /Cancel checkout[^]*Put an item on hold and decide later if you want to buy it/);
+  await a.locator('.items input').nth(0).check();
+  await a.locator('.items input').nth(1).check();
+  await a.click('.days button:nth-child(2)');
+  await S(200);
+  assert.equal(await a.innerText('.dhead h2'), '2 items on hold for 1 week');
+  assert.match(await a.innerText('.dbody'), /Acme Whey Protein[^]*Pure Maple Syrup[^]*These are still[^]*open your cart and click "Save for later" under each one/);
+  await a.screenshot({ path: OUT + '/r5b.png' });
+  await a.click('.skip');
+  await a.waitForURL('https://www.amazon.com/gp/cart/view.html');
+  await a.waitForSelector('.strip');
+  await set({ holds: hs });
+  await a.goto('https://www.amazon.com/cart');
+  await a.waitForSelector('.strip');
+  ok('after "Add to cart": names what is held and opens the cart');
   await a.click('[name=proceedToRetailCheckout]');
   await S(10800);
   assert(a.url().endsWith('/cart'));

@@ -74,7 +74,7 @@ https
 
   let t = await run('/gp/buyagain/Pat-Example', true);
   assert.match(t, /tried and stopped: yes/);
-  assert.match(t, /Recognized as Buy now: yes[^]*Price: not read[^]*Budget: would leave 25% or less[^]*Would pause: yes/);
+  assert.match(t, /Recognized as Buy now: yes[^]*Price: not read[^]*Budget: would reach the pause level[^]*Would pause: yes/);
   assert.match(t, /1\. button id="t" class="new-buy"/);
   assert.match(t, /Prices are in:\nb class="cost" in div class="cost-box"/);
   await w.click('#button-copy');

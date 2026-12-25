@@ -189,7 +189,10 @@
     <div class="scroll screen-body">
       <h2>Pause before you buy</h2>
       <div class="card">
-        <label class="set-row"><span>Pause at Buy Now and checkout<small>Only when a purchase would leave 25% or less of your monthly budget, or put you over. Items on hold always pause.</small></span><input type="checkbox" class="switch" id="set-pause"></label>
+        <label class="set-row"><span>Pause at Buy Now and checkout<small>If you try to buy something you put on hold, CartWatch always pauses first, until the wait is over.</small></span><input type="checkbox" class="switch" id="set-pause"></label>
+        <label class="set-row set-slide"><span>Pause when spending reaches<small>Percent of your monthly budget, counting the purchase you're about to make. Without a budget, only items on hold pause.</small></span>
+          <output id="set-pause-at-text" for="set-pause-at"></output>
+          <input type="range" id="set-pause-at" min="0" max="100" step="5"></label>
         <label class="set-row"><span>Only pause at or above<small>Smaller purchases go straight through, unless they're on hold.</small></span>
           <span class="set-num"><span id="set-symbol">$</span><input type="number" id="set-pause-min" min="0" step="5"></span></label>
         <label class="set-row"><span>Wait before you can buy anyway</span>
@@ -237,6 +240,28 @@
     </div>
   </div>
 
+  <!-- Offered once, when the window opens without a budget -->
+  <div id="welcome-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="welcome-title" style="display:none">
+    <form id="welcome-form" class="modal" novalidate>
+      <header class="modal-head welcome-head"><h1 id="welcome-title">Welcome to CartWatch</h1></header>
+      <div class="modal-body">
+        <ul class="welcome-list">
+          <li data-icon="chart">See where your money goes each month</li>
+          <li data-icon="pause">Pause when you get close to your budget</li>
+          <li data-icon="clock">Put an item on hold and decide later</li>
+          <li data-icon="tag">Spot missing refunds and higher prices</li>
+        </ul>
+        <label class="set-row"><span>Monthly budget<small>Shows what you have left while you shop.</small></span>
+          <span class="set-num welcome-num"><span id="welcome-symbol">$</span><input type="number" id="welcome-input" min="0" step="any"></span></label>
+        <div class="btn-row">
+          <button type="submit" id="welcome-save" class="btn btn-main" disabled>Save budget</button>
+          <button type="button" id="welcome-later" class="btn btn-line">Not now</button>
+        </div>
+        <p class="fine">A budget is optional. You can set or change it any time at the top of the Orders tab.</p>
+      </div>
+    </form>
+  </div>
+
   <!-- Help -->
   <div id="help-overlay" class="overlay" role="dialog" aria-label="About CartWatch" style="display:none">
     <div class="modal">
@@ -265,7 +290,8 @@
         <h3>Stopping impulse buys</h3>
         <ol>
           <li>A small budget strip shows what you have left while you shop on Amazon. Drag it anywhere you like.</li>
-          <li>When a larger purchase would leave 25% or less of your monthly budget, or put you over, Buy Now and Proceed to checkout pause first. You can skip the item or hold it for up to a month. Without a budget, only items on hold pause. Change this in <strong>Settings</strong>.</li>
+          <li>When a larger purchase brings you close to your monthly budget, or over it, Buy Now and Proceed to checkout pause first. You can skip the item or hold it for up to a month. Choose how close in <strong>Settings</strong>.</li>
+          <li>If you try to buy something you put on hold, CartWatch always pauses first, until the wait is over. Without a budget, only items on hold pause.</li>
           <li>When a hold ends, the <strong>Holds</strong> tab asks if you still want the item and checks whether the price changed. For a notification too, turn it on in <strong>Settings</strong>.</li>
           <li>CartWatch works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.</li>
         </ol>

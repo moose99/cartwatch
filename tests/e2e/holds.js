@@ -35,6 +35,7 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
       beginScan = async () => {};
       await chrome.storage.local.set({
         holds,
+        budgetAsked: true,
         amazonOrigin: O,
         orders: {
           a: { id: 'a', date: '2026-01-05', amount: 10, origin: O, productNames: ['Acme Tea'], shipTo: 'Pat' },

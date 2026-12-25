@@ -117,6 +117,17 @@ test('price is read correctly from real Amazon markup with a list price', () => 
   assert.equal(L.parsePriceFromHtml(html), 262.4);
 });
 
+test('long product names are shortened at a sensible point', () => {
+  const short = L.shortTitle;
+  assert.equal(short('Acme Lamp'), 'Acme Lamp');
+  assert.equal(short('Acme Whey Protein Bars, Cookies & Cream, 2.8 oz bars (Pack of 12), 20g of protein'), 'Acme Whey Protein Bars, Cookies & Cream');
+  assert.equal(short('ACME Blueberry Bars Flavored with 20g Protein, Bars, 2.12 oz, 12 Count'), 'ACME Blueberry Bars Flavored with 20g Protein');
+  assert.equal(short('Acme Brand - Presto Ultra-Strong Premium Paper Towels, 12 Rolls'), 'Acme Brand - Presto Ultra-Strong Premium Paper...');
+  assert.equal(short('Acme Stainless Steel Water Bottle That Comes with the Lid You Want'), 'Acme Stainless Steel Water Bottle That Comes...');
+  assert(short('x'.repeat(200)).length <= 51);
+  assert.equal(short(null), '');
+});
+
 test('when to pause', () => {
   const settings = L.DEFAULT_SETTINGS;
   const left = (remaining, budget = 100) => ({ budget, remaining });
@@ -136,6 +147,11 @@ test('when to pause', () => {
   assert.equal(pause({ price: 120, summary: left(100) }), true);
   assert.equal(pause({ price: null, summary: left(60) }), false);
   assert.equal(pause({ price: null, summary: left(25) }), true);
+  // The level can be changed.
+  const at = (pauseAt, price, remaining) => pause({ price, summary: left(remaining), settings: { ...settings, pauseAt } });
+  assert.deepEqual([at(50, 20, 70.01), at(50, 20, 70)], [false, true]);
+  assert.deepEqual([at(100, 20, 20.01), at(100, 20, 20)], [false, true]);
+  assert.deepEqual([at(0, 20, 100), at(0, 20, 150), at(0, 14.99, 100), at(0, null, 100)], [true, true, false, true]);
   // Without a budget, only items on hold pause.
   assert.equal(pause({ price: 500, summary: null }), false);
   assert.equal(pause({ price: null, summary: null }), false);

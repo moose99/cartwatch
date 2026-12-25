@@ -45,7 +45,7 @@
 
   // Settings, Export and Help close with their own button, Escape or a click outside.
   document.querySelectorAll('.overlay, .screen').forEach(o => {
-    if (o.id === 'confirm-overlay') return;
+    if (o.id === 'confirm-overlay' || o.id === 'welcome-overlay') return;
     const close = () => { o.style.display = 'none'; };
     o.querySelector('.overlay-close').addEventListener('click', close);
     o.addEventListener('click', e => { if (e.target === o) close(); });
@@ -74,12 +74,34 @@
   $('budget-edit').addEventListener('click', () => editBudget(true));
   budgetInput.addEventListener('change', () => {
     budget = Math.max(0, parseFloat(budgetInput.value) || 0);
-    safeSet({ budget });
+    safeSet({ budget, budgetAsked: true });
   });
   budgetInput.addEventListener('blur', () => { editBudget(false); render(); });
   budgetInput.addEventListener('keydown', e => {
     if (e.key === 'Escape') budgetInput.value = budget || '';
     if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); budgetInput.blur(); $('budget-edit').focus(); }
+  });
+
+  // Offers a budget when the window opens without one. Once answered, either way, it
+  // does not come back by itself. Reading orders carries on behind it.
+  const welcome = $('welcome-overlay'), welcomeInput = $('welcome-input');
+  const showWelcome = () => { welcome.style.display = 'flex'; welcomeInput.focus(); };
+  const closeWelcome = () => { welcome.style.display = 'none'; };
+  const declineBudget = () => { safeSet({ budgetAsked: true }); closeWelcome(); };
+  const welcomeAmount = () => Math.max(0, parseFloat(welcomeInput.value) || 0);
+  welcomeInput.addEventListener('input', () => { $('welcome-save').disabled = !welcomeAmount(); });
+  $('welcome-form').addEventListener('submit', e => {
+    e.preventDefault();
+    if (!welcomeAmount()) return;
+    budget = welcomeAmount();
+    safeSet({ budget, budgetAsked: true });
+    closeWelcome();
+    renderActiveTab();
+  });
+  $('welcome-later').addEventListener('click', declineBudget);
+  document.addEventListener('keydown', e => {
+    // An alert can be on top of it, and Escape is not meant for the welcome then.
+    if (e.key === 'Escape' && welcome.style.display !== 'none' && $('confirm-overlay').style.display === 'none') declineBudget();
   });
 
   document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -111,7 +133,7 @@
     });
   });
 
-  chrome.storage.local.get({ orders: {}, budget: 0, lastScan: 0, scanStatus: null, amazonOrigin: null, completedMonths: {} }, data => {
+  chrome.storage.local.get({ orders: {}, budget: 0, budgetAsked: false, lastScan: 0, scanStatus: null, amazonOrigin: null, completedMonths: {} }, data => {
     storedOrders = data.orders || {};
     completedMonths = data.completedMonths;
     if (L.ORIGINS[data.amazonOrigin]) setSite(data.amazonOrigin);
@@ -142,7 +164,9 @@
       startScan();
     }
     render();
+    // Opened from a reminder: go straight to that tab, and leave the welcome for next time.
     if (CartWatchViews.tabs.includes(location.hash.slice(1))) switchTab(location.hash.slice(1));
+    else if (!(budget > 0) && !data.budgetAsked) showWelcome();
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -614,7 +638,7 @@
   function setSite(origin) {
     site = origin;
     currencySymbol = L.ORIGINS[origin].symbol;
-    $('currency-symbol').textContent = currencySymbol;
+    $('currency-symbol').textContent = $('welcome-symbol').textContent = currencySymbol;
   }
 
   function fmt(n) { return L.fmtMoney(currencySymbol, n); }

@@ -146,6 +146,9 @@ const srv = https
   d = await get();
   for (const o of Object.values(d.orders)) assert.equal(await net(o), 200);
   assert.equal(d.recheck, null);
+  await set({ budgetAsked: true });
+  await pop.reload();
+  await S(500);
   await pop.click('[data-tab=trends]');
   assert((await pop.innerText('#trends-headline')).startsWith('$200'));
   await idle();

@@ -73,7 +73,7 @@
     const out = [`Page: ${address(location.href)}`];
     if (!R) return { lines: [...out, 'PROBLEM: CartWatch did not start on this page'] };
     const s = R.settings();
-    out.push(s ? `Settings: pause ${s.pause ? 'on' : 'OFF'}, at or above ${s.pauseMin}` : 'PROBLEM: CartWatch settings have not loaded');
+    out.push(s ? `Settings: pause ${s.pause ? 'on' : 'OFF'}, at or above ${s.pauseMin}, from ${s.pauseAt}% of the budget` : 'PROBLEM: CartWatch settings have not loaded');
     out.push(`A click was tried and stopped: ${blocked ? 'yes' : 'no'}`);
 
     const notes = [], point = deepest(seen.target, seen.x, seen.y, notes);

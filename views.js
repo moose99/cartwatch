@@ -367,11 +367,20 @@ globalThis.CartWatchViews = (() => {
         await showNotify(); // back to off if the user said no
       }
     });
+    const slider = $('set-pause-at');
+    const showPauseAt = () => {
+      $('set-pause-at-text').textContent = `${slider.value}%`;
+      slider.setAttribute('aria-valuetext', `${slider.value}% of your budget`);
+    };
+    slider.addEventListener('input', showPauseAt);
+    slider.addEventListener('change', () => save({ pauseAt: Number(slider.value) }));
     $('settings-btn').addEventListener('click', async () => {
       const { settings, symbol } = await getData();
       await showNotify();
       for (const [id, key] of Object.entries(checks)) $(id).checked = settings[key];
       for (const [id, [key]] of Object.entries(numbers)) $(id).value = settings[key];
+      $('set-pause-at').value = settings.pauseAt;
+      showPauseAt();
       $('set-symbol').textContent = symbol;
       $('settings-overlay').style.display = 'flex';
     });

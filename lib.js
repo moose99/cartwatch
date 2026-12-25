@@ -19,6 +19,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     strip: true,        // show the budget strip on Amazon pages
     pause: true,        // pause at Buy Now and Proceed to checkout
     pauseMin: 15,       // only pause at or above this price, over budget or not
+    pauseAt: 75,        // only pause once spending would reach this percent of the budget
     pauseSeconds: 10,   // wait before "Buy anyway" can be clicked
     autoRefresh: true,  // refresh order totals in the background while on Amazon
   };
@@ -479,11 +480,13 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return t.length <= 300 && /^buy (it )?now\b(?!,? pay)/i.test(t);
   }
 
-  // Whether a purchase would leave a quarter of the budget or less, or go over it.
-  // Without a price, only what is already spent counts. Compared in whole cents.
-  function nearBudget(summary, price) {
+  // Whether a purchase would bring the month's spending to the given percent of the
+  // budget or past it. Without a price, only what is already spent counts. Compared in
+  // whole cents. At 0 percent every purchase does.
+  function reachesLimit(summary, price, percent) {
     if (!summary) return false; // no budget set, or it belongs to another Amazon site
-    return Math.round((summary.remaining - (price ?? 0)) * 100) <= Math.round(summary.budget * 25);
+    const spent = summary.budget - summary.remaining + (price ?? 0);
+    return percent <= 0 || Math.round(spent * 100) >= Math.round(summary.budget * percent);
   }
 
   function shouldPause({ settings, price, hold, summary }) {
@@ -491,7 +494,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     if (hold?.status === 'due') return false; // the wait is over, let it through
     if (hold?.status === 'waiting') return true;
     if (price != null && price < settings.pauseMin) return false;
-    return nearBudget(summary, price);
+    return reachesLimit(summary, price, settings.pauseAt);
   }
 
   function makeHold({ asin, title, price, symbol, origin, days }, now = Date.now()) {
@@ -502,6 +505,18 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
       status: 'waiting', // waiting | due | bought | skipped
       priceNow: null, checkedAt: null,
     };
+  }
+
+  // Amazon's product names run on for lines. Keeps as many whole parts as fit, such as
+  // "Acme Whey Bars, Cookies & Creme", or else cuts between words.
+  function shortTitle(title, max = 50) {
+    const t = String(title || '').replace(/\s+/g, ' ').trim();
+    if (t.length <= max) return t;
+    const ends = [...t.matchAll(/, | [-–|] | \(/g)].map(m => m.index).filter(i => i >= 15 && i <= max);
+    if (ends.length) return t.slice(0, ends[ends.length - 1]);
+    const cut = t.slice(0, max - 2);
+    const words = cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut;
+    return `${words.replace(/( (with|for|and|of|the|a|an|in|to|&)|[\s,–-])+$/i, '')}...`;
   }
 
   function activeHold(holds, asin) {
@@ -617,7 +632,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
-    isBuyNowLabel, nearBudget, shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
+    isBuyNowLabel, reachesLimit, shouldPause, shortTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();

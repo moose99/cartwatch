@@ -46,6 +46,7 @@ https
     ],
   });
   const sw = c.serviceWorkers()[0] || (await c.waitForEvent('serviceworker'));
+  await sw.evaluate(() => chrome.storage.local.set({ budgetAsked: true }));
   const p = await c.newPage(),
     errs = [];
   p.on('pageerror', e => errs.push(e.message));

@@ -108,6 +108,9 @@ https
   items = [['B0TEA00001', 'Acme Tea', 30]];
   await checkout('$30 cart that leaves $25.01 of $100 goes through', { orders: spent(44.99) }, false);
   await checkout('$30 cart that leaves $25 of $100 pauses', { orders: spent(45) }, true);
+  await checkout('level set to 80%: the same cart goes through', { orders: spent(45), settings: { pauseAt: 80 } }, false);
+  await checkout('level set to 0%: pauses with nothing spent yet', { orders: {}, settings: { pauseAt: 0 } }, true);
+  await set({ settings: {} });
   items = [['B0TENT0001', 'Acme Tent', 120]];
   await checkout('$120 cart pauses with nothing spent yet', { orders: {} }, true);
   await checkout('no budget: goes through', { orders: spent(500), budget: 0 }, false);

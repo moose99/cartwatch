@@ -122,9 +122,8 @@ const srv = https
   await pop.goto(`chrome-extension://${id}/popup.html`);
   await new Promise(r => setTimeout(r, 1500));
   await idle();
-  await pop.click('#budget-edit');
-  await pop.fill('#budget-input', '300');
-  await pop.press('#budget-input', 'Enter');
+  await pop.fill('#welcome-input', '300');
+  await pop.press('#welcome-input', 'Enter');
   await wait(async () => ((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1] === '$296.50');
   ok('first scan and total: $296.50 (partial refund included)');
   await pop.screenshot({ path: OUT + '/1-orders.png' });
@@ -180,7 +179,7 @@ const srv = https
   await a.screenshot({ path: OUT + '/3-cart.png' });
   await a.click('.skip');
   assert(a.url().includes('cart'));
-  ok('cart paused and Go back without buying stays');
+  ok('cart paused and Cancel checkout stays');
   await a.goto('https://www.amazon.com/Dog/dp/B0DOGFOOD1');
   await a.waitForSelector('.prod');
   assert((await a.innerText('.prod')).includes('$42.10'));
