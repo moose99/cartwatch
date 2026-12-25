@@ -180,7 +180,7 @@ const srv = https
   await a.screenshot({ path: OUT + '/3-cart.png' });
   await a.click('.skip');
   assert(a.url().includes('cart'));
-  ok('cart paused and Go back stays');
+  ok('cart paused and Go back without buying stays');
   await a.goto('https://www.amazon.com/Dog/dp/B0DOGFOOD1');
   await a.waitForSelector('.prod');
   assert((await a.innerText('.prod')).includes('$42.10'));

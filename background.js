@@ -807,14 +807,16 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.holds) updateBadge(changes.holds.newValue || []);
 });
 
-// Notifications are optional, so the API only exists once the user turns them on.
+// Notifications are optional: the API only exists once the user turns them on, and it
+// can stay around, refusing every call, after they turn them off again.
+const canNotify = async () => !!chrome.notifications && chrome.permissions.contains({ permissions: ['notifications'] });
+
+function onNotificationClick(id) {
+  chrome.notifications.clear(id);
+  openWatchWindow('holds').catch(console.error);
+}
 function listenForNotificationClicks() {
-  if (!chrome.notifications || listenForNotificationClicks.done) return;
-  listenForNotificationClicks.done = true;
-  chrome.notifications.onClicked.addListener(id => {
-    chrome.notifications.clear(id);
-    openWatchWindow('holds').catch(console.error);
-  });
+  chrome.notifications?.onClicked.addListener(onNotificationClick);
 }
 listenForNotificationClicks();
 chrome.permissions.onAdded.addListener(listenForNotificationClicks);
@@ -837,7 +839,7 @@ async function checkHolds() {
   for (const h of holds.filter(h => h.status === 'waiting' && h.dueAt <= Date.now())) {
     await patchHold(h.id, { status: 'due' });
     const priceNow = await checkHoldPrice(h.id).catch(() => null);
-    if (!chrome.notifications) continue;
+    if (!await canNotify()) continue;
     let message = 'Open CartWatch to decide.';
     if (priceNow !== null && h.price !== null) {
       const now = L.fmtMoney(h.symbol, priceNow), diff = L.fmtMoney(h.symbol, priceNow - h.price);
