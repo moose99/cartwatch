@@ -180,6 +180,12 @@ const srv = https
   assert.equal(await skip.locator('.strip.min').count(), 0);
   await skip.click('#buy-now-button');
   await skip.waitForSelector('.dlg');
+  // Opened after the update: waiting times that can't be saved are not offered.
+  assert.equal(await skip.locator('.days').count(), 0);
+  assert((await skip.innerText('.dlg')).includes('Refresh this page'));
+  await skip.keyboard.press('Escape');
+  await skip.click('.strip .hold');
+  assert((await skip.innerText('.dlg')).includes('Refresh this page'));
   await hold.click('.days button >> nth=0');
   assert((await hold.innerText('.dlg')).includes('Refresh this page'));
   await hold.click('.any');
