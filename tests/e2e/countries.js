@@ -96,7 +96,7 @@ const srv = https
       );
     }
     if (u.pathname.includes('/dp/')) {
-      const p = u.pathname.includes('B0CHEAP') ? (s.k ? 450 : 12) : s.k ? 124999 : 1249.99;
+      const p = u.pathname.includes('B0CHEAP') ? (s.k ? 450 : 9) : s.k ? 124999 : 1249.99;
       return r.end(
         `<h1 id="productTitle">Test item</h1><div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">${s.k ? inr(p).replace('.00', '') : s.m(p)}</span></span></div><form action="/bought"><input id="buy-now-button" type="submit" value="Buy Now"></form>`,
       );
