@@ -19,6 +19,7 @@
   const excludedPayments = new Set(); // payment methods the user has unticked
   let hideCancelled = false;
   let hideRefunded = false;
+  let scanning = null;                // while a scan runs: { from, to }, the months it reads
   let lastAlertedAt = 0; // errorAt timestamp of the last alert we showed
   const expandedOrders = new Set();
 
@@ -176,6 +177,7 @@
     if (changes.completedMonths) completedMonths = changes.completedMonths.newValue || {};
     if (L.ORIGINS[changes.amazonOrigin?.newValue]) setSite(changes.amazonOrigin.newValue);
     if (changes.orders || changes.amazonOrigin) allOrders = L.ordersForSite(storedOrders, site);
+    if (changes.scanStatus) scanning = scanRange(changes.scanStatus.newValue);
     if (changes.scanStatus || changes.lastScan) {
       chrome.storage.local.get({ scanStatus: null, lastScan: 0 }, d => renderScanProgress(d.scanStatus, d.lastScan));
     }
@@ -196,6 +198,22 @@
     renderBudgetHead(spent, isCurrent, filtered);
     renderFilters(monthOrders, shown, people, payments);
     renderOrdersList(shown, spent);
+    // A month without orders is only empty if it was read. A past month has to have been
+    // read after it ended.
+    const entry = completedMonths[L.monthKey(site, viewMonth)];
+    const unread = !monthOrders.length && !(isCurrent ? entry?.at : L.monthIsCovered(viewMonth, entry));
+    if (unread) renderUnreadMonth();
+    $('orders-toolbar').hidden = !monthOrders.length;
+    labelScanButton();
+  }
+
+  function renderUnreadMonth() {
+    const reading = scanning && viewMonth >= scanning.from && viewMonth <= scanning.to;
+    $('orders-headline').textContent = reading ? 'Reading your orders' : 'Not scanned yet';
+    $('orders-sub').textContent = reading ? 'What you spent will show here.' : 'What you spent this month is not known yet.';
+    $('orders-bar').replaceChildren();
+    $('orders-list').replaceChildren(el('p', { class: 'empty' }, reading ? 'Your orders will show up here as they are read.'
+      : `${formatMonthLabel(viewMonth)} hasn't been scanned yet. Click "Update ${shortMonth(viewMonth)}" below to read its orders.`));
   }
 
   // Returns the month's orders, the ones that pass the filters, and the filter choices.
@@ -216,18 +234,12 @@
 
   function renderBudgetHead(spent, isCurrent, filtered) {
     const s = { ...L.budgetSummary({}, budget), spent, remaining: budget - spent };
-    const headline = $('orders-headline');
     const over = budget > 0 && s.remaining < 0;
-    headline.textContent = budget > 0
-      ? `${fmt(s.remaining)} ${over ? 'over' : isCurrent ? 'left' : 'under'}`
-      : `${fmt(spent)} spent`;
-    headline.classList.toggle('over', over);
-
-    const days = isCurrent ? `with ${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} to go` : '';
-    const what = filtered ? ' on the orders shown' : '';
-    $('orders-sub').textContent = budget > 0
-      ? `${isCurrent ? "You've" : 'You'} spent ${fmt(spent)}${what}${days && ', ' + days}.`
-      : 'Set a budget to see how much you have left.';
+    $('orders-headline').textContent = `You spent ${fmt(spent)}`;
+    const left = el('strong', { class: over ? 'over' : '' }, `${fmt(s.remaining)} ${over ? 'over' : isCurrent ? 'left' : 'under'}`);
+    const days = isCurrent ? ` with ${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} to go` : '';
+    $('orders-sub').replaceChildren(...(budget > 0 ? [left, days] : ['Set a budget to see how much you have left.']),
+      filtered ? ' (only the orders shown)' : '');
     $('budget-label').textContent = budget > 0 ? `Budget ${budgetText()}` : 'Set a budget';
 
     const wrap = $('orders-bar');
@@ -339,11 +351,16 @@
   // --- Footer ---
 
   function renderScanProgress(status, lastScanTs) {
-    const scanning = !!(status && status.scanning && !isStale(status));
-    $('scan-btn').disabled = scanning;
+    scanning = scanRange(status);
+    $('scan-btn').disabled = !!scanning;
     const p = scanning ? status.progress : null;
-    $('scan-label').textContent = !scanning ? 'Update orders' : status.balance ? 'Checking balance' : !p ? 'Starting...' : p.of > 1 ? `Month ${p.month} of ${p.of}` : `Reading ${Math.round(p.pct)}%`;
-    $('scan-btn').classList.toggle('scanning', scanning);
+    const step = scanning && {
+      opening: 'Opening Amazon', loading: 'Loading orders', finding: `Finding ${shortMonth(status.currentScanMonth || status.targetMonth || viewMonth)}`,
+    }[status.step];
+    if (scanning) $('scan-label').textContent = status.balance ? 'Checking balance' : step || (!p ? 'Starting...' : p.of > 1 ? `Month ${p.month} of ${p.of}` : `Reading ${Math.round(p.pct)}%`);
+    else labelScanButton();
+    $('scan-btn').classList.toggle('scanning', !!scanning);
+    $('scan-btn').classList.toggle('searching', !!step);
     $('scan-btn').style.setProperty('--done', `${p ? p.pct : 0}%`);
 
     const lines = (a, b) => $('last-scan').replaceChildren(el('span', {}, a), ...(b ? [el('span', {}, b)] : []));
@@ -353,13 +370,16 @@
     $('scan-progress').style.display = note ? '' : 'none';
 
     if (scanning) {
-      lines(formatMonthLabel(status.currentScanMonth || status.targetMonth || viewMonth), `${status.monthFound || 0} found`);
+      lines(formatMonthLabel(status.currentScanMonth || status.targetMonth || viewMonth),
+        step ? (status.pages ? `${status.pages} ${status.pages === 1 ? 'page' : 'pages'} checked` : '') : `${status.monthFound || 0} found`);
       return;
     }
     $('last-scan').title = status?.pages ? `Read ${status.pages} ${status.pages === 1 ? 'page' : 'pages'} in ${status.seconds} seconds. Slowest page: ${status.slowest} seconds. Loaded again: ${status.reloads}.` : '';
     if (lastScanTs) {
-      lines(status?.upToDate ? 'Up to date' : 'Last scanned',
-        new Date(lastScanTs).toLocaleDateString(L.LOCALE, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+      const at = new Date(lastScanTs), today = L.ymd(at) === L.ymd(new Date());
+      const time = at.toLocaleTimeString(L.LOCALE, { hour: 'numeric', minute: '2-digit' });
+      lines(status?.upToDate ? 'Up to date' : today ? 'Scanned today' : 'Last scanned',
+        today ? time : `${at.toLocaleDateString(L.LOCALE, { month: 'short', day: 'numeric' })}, ${time}`);
     } else {
       lines('Not scanned yet');
     }
@@ -371,6 +391,19 @@
       lastAlertedAt = status.errorAt;
       showAlert(status.info);
     }
+  }
+
+  function scanRange(status) {
+    if (!status?.scanning || isStale(status)) return null;
+    return { from: status.startMonth || status.targetMonth || viewMonth, to: status.targetMonth || viewMonth };
+  }
+
+  // The button says what it will read, which depends on the tab.
+  function labelScanButton() {
+    $('footer').classList.toggle('no-scan', activeTab === 'holds');
+    if (scanning) return;
+    const label = { orders: `Update ${shortMonth(viewMonth)}`, trends: `Update ${trendsRange} months`, returns: 'Update returns' }[activeTab];
+    $('scan-label').textContent = label || `Update ${shortMonth(currentYearMonth())}`;
   }
 
   // --- Actions ---
@@ -478,6 +511,7 @@
       if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     renderActiveTab();
+    labelScanButton();
   }
 
   function renderActiveTab() {
@@ -500,6 +534,7 @@
     const people = new Set(inRange.map(o => o.shipTo).filter(Boolean));
     for (const n of excludedTrendsPeople) if (!people.has(n)) excludedTrendsPeople.delete(n);
     UI.chipLabel($('trends-people-btn'), UI.peopleLabel(people, excludedTrendsPeople), false);
+    labelScanButton();
     $('trends-people-btn').parentElement.style.visibility = people.size < 2 ? 'hidden' : '';
     UI.fillChecks($('trends-people-menu'), people, excludedTrendsPeople, 'Everyone', renderTrends);
 
@@ -528,7 +563,7 @@
       $('trends-sub').textContent = `Your average${vs}.${gap}`;
     } else {
       $('trends-headline').textContent = 'Nothing to show yet';
-      $('trends-sub').textContent = 'Click Update orders to scan these months.';
+      $('trends-sub').textContent = `Click "Update ${trendsRange} months" below to read them.`;
     }
     $('trends-chart').replaceChildren(...(hasOrders ? [trendsChart(rows)] : []));
     renderTrendsTable(rows);
@@ -594,8 +629,10 @@
     $('trends-tbody').replaceChildren(...sorted.map(r => {
       const diff = Math.round(r.net - budget);
       const open = () => { viewMonth = r.month; switchTab('orders'); };
-      return el('tr', {},
-        el('th', { scope: 'row' }, el('button', { onclick: open, title: "See this month's orders" }, formatMonthLabel(r.month))),
+      // The whole row opens the month. The button in it is for the keyboard, and its click
+      // reaches the row too.
+      return el('tr', { onclick: open },
+        el('th', { scope: 'row' }, el('button', { title: "See this month's orders" }, formatMonthLabel(r.month))),
         el('td', { class: 'num count' }, r.known ? String(r.count) : ''),
         el('td', { class: 'num total' }, r.known ? fmt(r.net) : el('span', { class: 'count' }, 'Not scanned')),
         budget > 0 && el('td', { class: 'num ' + (diff > 0 ? 'bad' : 'good') }, !r.known ? '' : diff === 0 ? 'On budget' : `${whole(diff)} ${diff > 0 ? 'over' : 'under'}`));
@@ -628,6 +665,12 @@
 
   function formatMonthLabel(ym) {
     return monthDate(ym).toLocaleDateString(L.LOCALE, { month: 'long', year: 'numeric' });
+  }
+
+  // "November", or "Nov 2025" in another year
+  function shortMonth(ym) {
+    const sameYear = ym.slice(0, 4) === currentYearMonth().slice(0, 4);
+    return monthDate(ym).toLocaleDateString(L.LOCALE, sameYear ? { month: 'long' } : { month: 'short', year: 'numeric' });
   }
 
   function formatDay(iso) {

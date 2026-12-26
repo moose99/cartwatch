@@ -109,12 +109,12 @@ globalThis.CartWatchViews = (() => {
     $('holds-headline').textContent = !n ? 'Nothing on hold' : Object.keys(held).length ? `${sumText(held)} on hold` : `${n} on hold`;
     $('holds-count').textContent = !n ? 'On an Amazon product page, click "Hold this for later".'
       : s.due.length ? `${s.due.length === 1 ? '1 item is' : `${s.due.length} items are`} ready for a decision.`
-      : `${n === 1 ? "1 item you haven't" : `${n} items you haven't`} paid for.`;
+      : n === 1 ? "1 item is on hold and hasn't been purchased yet." : `${n} items are on hold and haven't been purchased yet.`;
     // An item held without a price can't add to the money kept.
     const kept = Object.fromEntries(Object.entries(s.skippedTotals).filter(([, sum]) => sum > 0));
     const items = `${s.skippedCount} ${s.skippedCount === 1 ? 'item' : 'items'}`;
-    $('holds-summary').textContent = !s.skippedCount ? 'When you decide not to buy something, the money you kept will show here.'
-      : Object.keys(kept).length ? `You kept ${sumText(kept)} by not buying ${items}.` : `You decided not to buy ${items}.`;
+    $('holds-summary').hidden = !s.skippedCount;
+    $('holds-summary').textContent = Object.keys(kept).length ? `You kept ${sumText(kept)} by not buying ${items}.` : `You decided not to buy ${items}.`;
     $('holds-list').replaceChildren(...active.map(holdRow));
   }
 
@@ -140,9 +140,9 @@ globalThis.CartWatchViews = (() => {
     }, categoryTile(o.productNames?.[0] || o.productName || ''),
       el('span', { class: 'item-text' },
         el('span', { class: 'item-name' }, orderName(o)),
-        el('span', { class: 'item-note' }, `${shortDate(o.date)}, ${status}`)),
-      amount !== null && el('span', { class: 'amount' }, L.fmtMoney(symbol, amount)),
-      o.id && icon('right', 14));
+        el('span', { class: 'item-note' }, `${shortDate(o.date)}, ${status}`),
+        o.id && el('span', { class: 'item-open' }, icon('open', 15), 'Open on Amazon')),
+      amount !== null && el('span', { class: 'amount' }, L.fmtMoney(symbol, amount)));
 
     const nodes = [];
     if (n) nodes.push(el('h2', { class: 'day' }, 'Waiting for a refund'), ...s.pending.map(o => row(o, 'return started', o.amount)));
@@ -222,7 +222,7 @@ globalThis.CartWatchViews = (() => {
           !i.quantityChanged && dir && el('span', { class: `price-change ${dir === 'up' ? 'bad' : 'good'}` }, `${dir === 'up' ? '+' : '-'}${L.fmtMoney(symbol, diff)}`)),
         el('div', { class: 'price-line price-meta' },
           el('span', {}, `Bought ${i.count} times`,
-            el('button', {
+            !L.isReload(i.name) && el('button', {
               class: 'sub-toggle', 'aria-pressed': String(i.subscribed), title: i.subscribed ? 'Click if this is not a Subscribe & Save item' : 'Mark this as a Subscribe & Save item',
               onclick: () => setSubscribed(i.key, !i.subscribed),
             }, i.subscribed ? 'Subscribe & Save' : '+ Subscribe & Save')),
@@ -253,7 +253,7 @@ globalThis.CartWatchViews = (() => {
     $('prices-aside').hidden = !setAside.length || !!query.trim();
     const count = `${setAside.length} ${setAside.length === 1 ? 'item' : 'items'} set aside.`;
     $('prices-aside-text').replaceChildren(el('strong', {}, count),
-      reviewing ? ' These are probably a different size or count, or a gift card reload.' : ' The jumps look too big to be real prices.');
+      reviewing ? ' These are probably a different size or count.' : ' The jumps look too big to be real prices.');
     $('prices-review').textContent = reviewing ? 'Done' : 'Review';
 
     // Items left out for barely moving, counting only those the filter would show.
@@ -261,8 +261,9 @@ globalThis.CartWatchViews = (() => {
     $('prices-hidden').hidden = !still || reviewing || !!query.trim();
     $('prices-hidden').textContent = `${still} ${still === 1 ? 'item' : 'items'} with little or no price change left out. Search by name to see ${still === 1 ? 'it' : 'them'}.`;
 
-    const empty = !all.length && excludedPrices.size ? 'Nothing bought more than once by the people you picked.'
-      : !all.length ? 'Nothing bought more than once yet. Click Scan 12 months to look further back.'
+    const none = !regular.length && !setAside.length;
+    const empty = none && !query.trim() && excludedPrices.size ? 'Nothing bought more than once by the people you picked.'
+      : none && !query.trim() ? 'Nothing bought more than once yet. Click Scan 12 months to look further back.'
       : subsOnly && !all.some(i => i.subscribed) ? 'No Subscribe & Save items found yet. Click Scan 12 months, or turn this filter off and mark items yourself.'
       : !query.trim() && !reviewing && still ? 'No real price changes on these items.'
       : 'No items match.';
@@ -423,7 +424,7 @@ globalThis.CartWatchViews = (() => {
     });
   }
 
-  // What "Update orders" should read while one of these tabs is open.
+  // What the Update button should read while one of these tabs is open.
   async function scanRange(tab) {
     const { orders } = await getData();
     if (tab === 'returns') {

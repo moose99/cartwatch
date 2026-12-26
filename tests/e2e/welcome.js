@@ -3,7 +3,7 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   https = require('https'),
   fs = require('fs'),
   assert = require('assert');
-const PORT = 8461;
+const PORT = 8477;
 // Every page asks to sign in, so a scan starts and then has something to say.
 const srv = https
   .createServer(tls(), (q, r) => {

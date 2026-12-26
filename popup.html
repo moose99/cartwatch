@@ -30,11 +30,11 @@
           <input type="number" id="budget-input" min="0" step="10" placeholder="0" aria-label="Monthly budget">
         </label>
       </div>
-      <h1 id="orders-headline" class="headline headline-xl"></h1>
-      <p id="orders-sub" class="sub"></p>
+      <h1 id="orders-headline" class="headline headline-m"></h1>
+      <p id="orders-sub" class="sub sub-main"></p>
       <div id="orders-bar" class="bar-wrap"></div>
     </header>
-    <div class="toolbar">
+    <div id="orders-toolbar" class="toolbar">
       <div class="menu-wrap">
         <button id="people-btn" class="chip"></button>
         <div id="people-menu" class="menu" hidden></div>
@@ -97,7 +97,8 @@
   <main id="tab-holds" class="tab-content" style="display:none">
     <header class="head">
       <h1 id="holds-headline" class="headline headline-l"></h1>
-      <p class="sub"><span id="holds-count"></span><br><span id="holds-summary"></span></p>
+      <p id="holds-count" class="sub"></p>
+      <p id="holds-summary" class="sub" hidden></p>
     </header>
     <div class="scroll">
       <ul id="holds-list" class="plain"></ul>
@@ -159,10 +160,10 @@
     </div>
   </main>
 
-  <footer class="footer">
+  <footer id="footer" class="footer">
     <p id="scan-progress" class="scan-note" role="status" style="display:none"></p>
     <div class="footer-row">
-      <button id="scan-btn" class="scan-btn" data-icon="refresh" data-size="17"><span id="scan-label">Update orders</span></button>
+      <button id="scan-btn" class="scan-btn" data-icon="refresh" data-size="17"><span id="scan-label">Update</span></button>
       <span id="last-scan" class="last-scan"></span>
       <a class="foot-icon foot-coffee" href="https://buymeacoffee.com/mthamer" target="_blank" rel="noopener" aria-label="Buy me a coffee" title="Buy me a coffee" data-icon="cup" data-size="20"></a>
       <button id="settings-btn" class="foot-icon" aria-label="Settings" title="Settings" data-icon="sliders" data-size="20"></button>
@@ -273,7 +274,7 @@
         <h3>How to use it</h3>
         <ol>
           <li>Set a monthly budget with the <strong>Budget</strong> button at the top.</li>
-          <li>Click <strong>Update orders</strong> to scan your Amazon orders (CartWatch will auto-update on first launch). Make sure you're logged in to Amazon first.</li>
+          <li>Click the <strong>Update</strong> button at the bottom to read your Amazon orders. It says which month or months it will read. The first time you open CartWatch, this starts by itself. Make sure you're logged in to Amazon first.</li>
           <li>Use the <strong>&lsaquo; &rsaquo;</strong> arrows to browse previous months.</li>
           <li>Use the menus above the order list to pick people, or to hide orders that were cancelled or refunded to your card.</li>
           <li>CartWatch auto-updates when you open it if new orders have been placed since the last scan.</li>
@@ -290,7 +291,7 @@
         <h3>Stopping impulse buys</h3>
         <ol>
           <li>A small budget strip shows what you have left while you shop on Amazon. Drag it anywhere you like.</li>
-          <li>When a larger purchase brings you close to your monthly budget, or over it, Buy Now and Proceed to checkout pause first. You can skip the item or hold it for up to a month. Choose how close in <strong>Settings</strong>.</li>
+          <li>When a larger purchase brings you close to your monthly budget, or over it, Buy Now and Proceed to checkout pause first. You can cancel the purchase or hold the item for up to a month. Choose how close in <strong>Settings</strong>.</li>
           <li>If you try to buy something you put on hold, CartWatch always pauses first, until the wait is over. Without a budget, only items on hold pause.</li>
           <li>When a hold ends, the <strong>Holds</strong> tab asks if you still want the item and checks whether the price changed. For a notification too, turn it on in <strong>Settings</strong>.</li>
           <li>CartWatch works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.</li>

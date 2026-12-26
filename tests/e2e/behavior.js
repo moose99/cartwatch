@@ -147,7 +147,7 @@ const srv = https
   assert.equal(b['Wool Socks+Big TV'].refundUnknown, true);
   assert.equal(b['Blue Mug'].refundedAmount, 40);
   assert.equal(b['Hat+Scarf'].refundedAmount, 60);
-  assert.equal(((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1], '$200.00');
+  assert.equal(((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1], '$200.00');
   assert((await pop.textContent('#orders-list')).includes('Partly refunded'));
   ok('#3 one returned item no longer refunds the whole order');
   await pop.screenshot({ path: OUT + '/r1.png' });
@@ -183,14 +183,14 @@ const srv = https
   await idle();
   await S(200);
   assert.equal((await get('amazonOrigin')).amazonOrigin, 'https://www.amazon.co.uk');
-  assert.equal(((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1], '£70.00');
+  assert.equal(((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1], '£70.00');
   ok('#2 stays on amazon.co.uk with no Amazon tab open');
   const a = await ctx.newPage();
   await a.goto('https://www.amazon.com/');
   await load();
   await idle();
   await S(200);
-  assert.equal(((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1], '$200.00');
+  assert.equal(((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1], '$200.00');
   assert.equal(Object.values((await get('orders')).orders).filter(o => o.origin.includes('.uk')).length, 1);
   ok('#7 pounds and dollars are kept apart');
   // 4
@@ -202,7 +202,7 @@ const srv = https
   await load();
   await idle();
   await S(200);
-  assert.equal(((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1], '$215.00');
+  assert.equal(((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1], '$215.00');
   ok('#4 a new order is found after scanning an older month');
   hits = [];
   await load();

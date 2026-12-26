@@ -348,11 +348,14 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   }
 
   // Jumps too big to be a real price change: more than three times up or down is
-  // usually another size or count. Gift card reloads are any amount you choose.
-  const isReload = name => /\b(?:amazon balance|gift card|egift|reload)\b/i.test(name);
+  // usually another size or count. Gift cards and balance reloads are left out altogether,
+  // because they are any amount you choose. A search still finds them.
+  // Money rather than a product, so its price says nothing.
+  const isReload = name => /\b(?:amazon balance|gift card(?! (?:holder|box|envelope|bag|tin))|egift|reload)\b/i.test(name);
   function splitUnlikely(items) {
-    const odd = i => { const r = 1 + i.changePct / 100; return r > 3 || r < 1 / 3 || isReload(i.name); };
-    return { regular: items.filter(i => !odd(i)), setAside: items.filter(odd) };
+    const odd = i => { const r = 1 + i.changePct / 100; return r > 3 || r < 1 / 3; };
+    const products = items.filter(i => !isReload(i.name));
+    return { regular: products.filter(i => !odd(i)), setAside: products.filter(odd) };
   }
 
   // Worth showing: at least 2% and ten cents (or pence, or paise) up or down.
@@ -642,7 +645,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, withoutDoubles, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     isBuyNowLabel, reachesLimit, shouldPause, shortTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
-    categorize, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
+    categorize, isReload, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();
 

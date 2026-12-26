@@ -75,7 +75,8 @@ https
   };
   console.log('one month:', JSON.stringify((await watch()).map(x => [x[0], Math.round(x[1])])));
   await p.waitForTimeout(300);
-  assert.equal(await p.textContent('#scan-label'), 'Update orders');
+  const month = new Date().toLocaleDateString('en-US', { month: 'long' });
+  assert.equal(await p.textContent('#scan-label'), `Update ${month}`);
   assert(await p.isVisible('#scan-btn .icon'));
   await p.click('[data-tab=prices]');
   await p.click('#prices-scan');

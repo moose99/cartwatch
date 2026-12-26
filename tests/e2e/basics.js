@@ -124,13 +124,13 @@ const srv = https
   await idle();
   await pop.fill('#welcome-input', '300');
   await pop.press('#welcome-input', 'Enter');
-  await wait(async () => ((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1] === '$296.50');
+  await wait(async () => ((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1] === '$296.50');
   ok('first scan and total: $296.50 (partial refund included)');
   await pop.screenshot({ path: OUT + '/1-orders.png' });
   // refund issued, order count unchanged
   orders[3].extra = '<div>Refund total: $61.00</div>';
   await pop.click('#scan-btn');
-  await wait(async () => ((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1] === '$235.50');
+  await wait(async () => ((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1] === '$235.50');
   await idle();
   ok('refund found although order count is unchanged');
   // product page

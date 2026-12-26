@@ -247,13 +247,14 @@ test('frequent items can be searched, sorted and limited to Subscribe & Save', (
   assert.equal(names({ subsOnly: true }, { B000000001: false, B000000002: true }), '2');
 });
 
-test('unlikely price jumps and gift card reloads are set aside', () => {
+test('unlikely price jumps are set aside, and gift cards are left out', () => {
   const item = (name, changePct) => ({ name, changePct });
   const { regular, setAside } = L.splitUnlikely([
     item('Sparkling water', 131), item('Gift bags', 3157), item('Air filter', 675), item('Gift card reload', 0), item('Soap', -80),
   ]);
   assert.deepEqual(regular.map(i => i.name), ['Sparkling water']);
-  assert.equal(setAside.length, 4);
+  assert.deepEqual(setAside.map(i => i.name), ['Gift bags', 'Air filter', 'Soap']);
+  assert(L.isReload('$10 Acme Gift Card [Digital Code]') && !L.isReload('Acme Gift Card Holder, 10 Pack'));
 });
 
 test('price direction follows most items', () => {

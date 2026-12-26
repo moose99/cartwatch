@@ -111,7 +111,7 @@ const srv = https
 
   let t = await pauses('/gp/buyagain', '.buy');
   assert.match(t, /Acme Laundry Soap, 96 Pack/);
-  assert.match(t, /Skip it and keep \$33\.00/);
+  assert.match(t, /Cancel the purchase and keep \$33\.00/);
   await p.setViewportSize({ width: 1100, height: 760 });
   await p.screenshot({ path: OUT + '/buy-again-panel.png' });
   await p.click('.any');
@@ -134,7 +134,7 @@ const srv = https
 
   t = await pauses('/real', '#native-1');
   assert.match(t, /Acme Laundry Soap, 96 Pack/);
-  assert.match(t, /Skip it and keep \$33\.00/);
+  assert.match(t, /Cancel the purchase and keep \$33\.00/);
   await p.click('.any');
   assert.equal(await bought(), 1);
   await passes('/real-cheap', '#native-1');
@@ -149,7 +149,7 @@ const srv = https
   assert.match(t, /open the item's own Amazon page/);
   assert.doesNotMatch(t, /Other Soap/);
   t = await pauses('/noprice', '.buy');
-  assert.match(t, /Skip it/);
+  assert.match(t, /Cancel the purchase/);
   assert.doesNotMatch(t, /10\.78|9\.97/);
   await p.evaluate(() => document.querySelector('.buy').remove());
   await p.click('.any');

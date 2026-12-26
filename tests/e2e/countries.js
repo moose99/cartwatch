@@ -189,7 +189,7 @@ const srv = https
     await p.goto(`chrome-extension://${sw.url().split('/')[2]}/popup.html`);
     await idle();
     await wait(400);
-    const head = await p.textContent('#orders-sub');
+    const head = await p.textContent('#orders-headline');
     if (h === 'www.amazon.com' || h === 'www.amazon.in') await p.screenshot({ path: OUT + `/intl-${h.slice(11)}.png` });
     const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     await p.click('[data-tab=prices]');

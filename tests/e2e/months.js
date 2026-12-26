@@ -1,0 +1,124 @@
+// The window with saved orders and no Amazon to reach: months not scanned yet, what the
+// Update button says on each tab, opening a month from Trends, gift cards in Prices.
+const { chromium, EXT, OUT } = require('./setup'),
+  fs = require('fs'),
+  assert = require('assert');
+const now = new Date();
+const ym = m => {
+  const d = new Date(now.getFullYear(), now.getMonth() - m, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+// As the button writes it: "November", or "Nov 2025" in another year.
+const name = m => {
+  const d = new Date(now.getFullYear(), now.getMonth() - m, 1);
+  return d.toLocaleDateString('en-US', d.getFullYear() === now.getFullYear() ? { month: 'long' } : { month: 'short', year: 'numeric' });
+};
+const SITE = 'https://www.amazon.com';
+let n = 0;
+const order = (month, amount, title, x = {}) => ({ id: `111-${++n}`, date: `${ym(month)}-01`, amount, productNames: [title], productName: title, asins: [], origin: SITE, refundedAmount: 0, ...x });
+
+(async () => {
+  const prof = OUT + '/profile-mo';
+  fs.rmSync(prof, { recursive: true, force: true });
+  const c = await chromium.launchPersistentContext(prof, {
+    channel: 'chromium',
+    headless: true,
+    viewport: { width: 420, height: 680 },
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--host-resolver-rules=MAP * ~NOTFOUND', '--no-proxy-server'],
+  });
+  const sw = c.serviceWorkers()[0] || (await c.waitForEvent('serviceworker'));
+  await sw.evaluate(() => { beginScan = async () => {}; });
+  const set = o => sw.evaluate(o => chrome.storage.local.set(o), o);
+  const list = [
+    order(0, 120, 'Acme Lamp'), order(0, 17.96, '$10 Acme Gift Card [Digital Code]'), order(0, 17.96, '$10 Acme Gift Card [Digital Code]'),
+    order(1, 1470.37, 'Acme Desk'), order(1, 5, 'Acme Tea'), order(0, 8, 'Acme Tea'),
+    order(1, 9.99, 'Acme Reading Glasses', { refundedAmount: 9.99, refundComplete: true }),
+  ];
+  await set({
+    budget: 1000, amazonOrigin: SITE, lastScan: Date.now(),
+    orders: Object.fromEntries(list.map(o => [o.id, o])),
+    // Three months back was read and had nothing. Two months back never was.
+    completedMonths: Object.fromEntries([0, 1, 3].map(m => [`${SITE}|${ym(m)}`, { at: Date.now(), total: 9, full: true }])),
+  });
+  const p = await c.newPage(),
+    errs = [];
+  p.setDefaultTimeout(6000);
+  p.on('pageerror', e => errs.push(e.message));
+  await p.goto(`chrome-extension://${sw.url().split('/')[2]}/popup.html`);
+  await p.evaluate(() => document.fonts.ready);
+  await p.waitForSelector('#orders-list .item');
+  const text = s => p.innerText(s);
+  const shot = s => p.screenshot({ path: OUT + `/months-${s}.png` });
+  const label = () => text('#scan-label');
+  const ok = m => console.log('ok  ', m);
+
+  assert.equal(await text('#orders-headline'), 'You spent $163.92');
+  assert.match(await text('#orders-sub'), /^\$836\.08 left with \d+ days? to go$/);
+  assert.equal(await label(), `Update ${name(0)}`);
+  assert.match(await text('#last-scan'), /Scanned today\n\d+:\d\d [AP]M/);
+  await shot('now');
+  await p.click('#prev-month');
+  assert.equal(await text('#orders-headline'), 'You spent $1,475.37');
+  assert.equal(await text('#orders-sub'), '$475.37 over');
+  assert.equal(await label(), `Update ${name(1)}`);
+  await shot('over');
+  ok('what was spent comes first, then how that compares with the budget');
+
+  await p.click('#prev-month');
+  assert.equal(await text('#orders-headline'), 'Not scanned yet');
+  assert((await text('#orders-list')).includes(`hasn't been scanned yet. Click "Update ${name(2)}" below`));
+  assert(await p.isHidden('#orders-toolbar'));
+  assert(!/\$/.test(await text('#tab-orders .head-row ~ *')));
+  await shot('unscanned');
+  await set({ scanStatus: { scanning: true, startedAt: Date.now(), startMonth: ym(2), targetMonth: ym(2), pages: 0, step: 'opening', progress: { month: 1, of: 1, pct: 0 } } });
+  await p.waitForFunction(() => document.querySelector('#scan-label').textContent === 'Opening Amazon');
+  assert.equal(await text('#orders-headline'), 'Reading your orders');
+  await set({ scanStatus: { scanning: true, startedAt: Date.now(), startMonth: ym(2), targetMonth: ym(2), pages: 2, step: 'finding', progress: { month: 1, of: 1, pct: 0 } } });
+  await p.waitForFunction(t => document.querySelector('#scan-label').textContent === t, `Finding ${name(2)}`);
+  assert((await text('#last-scan')).includes('2 pages checked'));
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  await shot('finding');
+  await set({ scanStatus: null });
+  await p.waitForFunction(() => document.querySelector('#orders-headline').textContent === 'Not scanned yet');
+  await p.click('#prev-month');
+  assert.equal(await text('#orders-headline'), 'You spent $0.00');
+  assert.equal(await text('#orders-list'), 'No orders found for this month.');
+  ok('a month never scanned says so, and an empty one that was scanned says that');
+
+  await p.click('[data-tab=trends]');
+  assert.equal(await label(), 'Update 3 months');
+  await p.click('[data-months="6"]');
+  assert.equal(await label(), 'Update 6 months');
+  await p.locator('#trends-tbody tr').first().locator('td').last().click();
+  assert(await p.isVisible('#tab-orders'));
+  assert.equal(await text('#orders-headline'), 'You spent $1,475.37');
+  await p.click('[data-tab=trends]');
+  await p.locator('#trends-tbody button').first().focus();
+  await p.keyboard.press('Enter');
+  assert(await p.isVisible('#tab-orders'));
+  ok('Trends: a click anywhere on a row, or Enter, opens that month');
+
+  await p.click('[data-tab=holds]');
+  assert(await p.isHidden('#scan-btn'));
+  await p.click('[data-tab=returns]');
+  assert.equal(await label(), 'Update returns');
+  await p.waitForSelector('#returns-list .item');
+  assert.match(await text('#returns-list .item'), /Open on Amazon/);
+  await shot('returns');
+  await p.click('[data-tab=prices]');
+  assert.equal(await label(), `Update ${name(0)}`);
+  await p.waitForSelector('#prices-list .price');
+  assert.deepEqual(await p.locator('#prices-list .item-name').allInnerTexts(), ['Acme Tea']);
+  assert(await p.isHidden('#prices-aside'));
+  await p.fill('#prices-search', 'gift card');
+  await p.waitForFunction(() => document.querySelector('#prices-list').innerText.includes('Gift Card'));
+  assert.equal(await p.locator('#prices-list .sub-toggle').count(), 0);
+  ok('the button names what it reads, and gift cards show in Prices only when searched for');
+
+  console.log('errors:', errs.length ? errs : 'none');
+  await c.close();
+  process.exit(errs.length ? 1 : 0);
+})().catch(e => {
+  console.error('FAIL', e);
+  process.exit(1);
+});

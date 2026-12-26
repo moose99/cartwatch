@@ -54,7 +54,9 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   assert.equal(link, await p.getAttribute('#more-menu a:last-child', 'href'));
   console.log('ok review link', link);
   await p.click('[data-tab=holds]');
-  assert.equal(await p.innerText('#holds-summary'), 'When you decide not to buy something, the money you kept will show here.');
+  assert(await p.isHidden('#holds-summary'));
+  assert.equal(await p.innerText('#holds-count'), "2 items are on hold and haven't been purchased yet.");
+  assert(await p.isHidden('#scan-btn'));
   await p.screenshot({ path: OUT + '/holds-before.png' });
   await p.locator('.hold', { hasText: 'one' }).getByText("Don't buy it").click();
   await p.waitForTimeout(300);

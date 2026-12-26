@@ -521,7 +521,7 @@
     let focusTarget;
     if (kind !== 'hold') {
       focusTarget = el('button', { class: 'main skip', onclick: () => { if (product) recordSkip(product, amount); closeDialog(); } },
-        kind === 'cart' ? 'Cancel checkout' : amount === null ? 'Skip it' : `Skip it and keep ${money(amount)}`);
+        kind === 'cart' ? 'Cancel checkout' : amount === null ? 'Cancel the purchase' : `Cancel the purchase and keep ${money(amount)}`);
       body.append(focusTarget);
     }
 
