@@ -52,6 +52,16 @@ test('an export month counts as complete only if read after it ended', () => {
   assert.equal(L.monthIsCovered('2027-01', { at: now - 48 * 3600e3 }, now), false);
 });
 
+test('an order read with and without its number counts once', () => {
+  const o = { date: '2026-12-06', amount: 17.96, productNames: ['Acme Game Card'], origin: 'https://www.amazon.com' };
+  const keep = list => Object.keys(L.withoutDoubles(Object.fromEntries(list.map((x, i) => [i, x]))));
+  assert.deepEqual(keep([o, { ...o, id: '1' }]), ['1']);
+  assert.deepEqual(keep([{ ...o, id: '1' }, { ...o, id: '2' }]), ['0', '1']); // two real orders
+  assert.deepEqual(keep([o, { ...o, id: '1', amount: 18 }]), ['0', '1']);
+  assert.deepEqual(keep([o, { ...o, id: '1', productNames: ['Acme Tea'] }]), ['0', '1']);
+  assert.deepEqual(keep([o]), ['0']);
+});
+
 test('orders are kept apart by Amazon site', () => {
   const orders = { a: { origin: 'https://www.amazon.com' }, b: { origin: 'https://www.amazon.co.uk' }, c: {} };
   assert.deepEqual(Object.keys(L.ordersForSite(orders, 'https://www.amazon.co.uk')), ['b', 'c']);

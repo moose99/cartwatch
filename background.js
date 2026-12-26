@@ -169,6 +169,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === 'pageLoaded' && scanState && sender.tab?.id === scanState.tabId) {
     armPageTimer(); // it loaded, so give it the full time again to show the orders
+    if (scanState.phase === 'discover' && !scanState.pages && !scanState.loaded) {
+      scanState.loaded = true;
+      chrome.storage.local.set({ scanStatus: runningStatus() });
+    }
   }
   if (msg.type === 'clearData') {
     clearData().then(() => sendResponse({ ok: true }), e => { console.error(e); sendResponse({ ok: false }); });
@@ -217,7 +221,7 @@ async function pageOverdue(step) {
   // The orders are already saved, so a missing balance page never fails the scan.
   if (scan.phase === 'balance' && (step >= 2 || /\/(ap|gp\/sign-in)\//i.test(tab?.url || ''))) return finishBalance(false);
   if (tab?.url && /\/(ap\/signin|ap\/identifierselect|gp\/sign-in)/i.test(tab.url)) {
-    return failScan('You are not signed in to Amazon. Please sign in to Amazon in any tab, then click Update orders again.', true);
+    return failScan('You are not signed in to Amazon. Please sign in to Amazon in any tab, then try again.', true);
   }
   if (step < 2) return armPageTimer(step + 1);
   const page = `${scan.year}/${scan.currentStartIndex}`;
@@ -252,6 +256,9 @@ const runningStatus = () => ({
   startMonth: scanState.overallStartMonth,
   recheck: scanState.recheck,
   currentScanMonth: scanState.currentScanMonth,
+  pages: scanState.pages,
+  // What is happening before the first order is read, when there is no progress to show yet.
+  step: scanState.phase !== 'discover' || scanState.cumScanned ? null : scanState.pages ? 'finding' : scanState.loaded ? 'loading' : 'opening',
   progress: L.scanProgress({
     start: scanState.overallStartMonth, target: scanState.overallTargetMonth,
     partStart: scanState.startMonth, partTarget: scanState.targetMonth, oldest: scanState.oldestDate,
@@ -343,6 +350,7 @@ async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all 
     cumMonthFound: 0,
     cumUnread: 0,              // orders that could not be read
     pages: 0,
+    loaded: false,             // the first page has opened, though its orders may still be filling in
     reloads: 0,
     slowest: 0,                // seconds from asking for a page to having read it
     slowPage: null,            // the page already loaded a second time for being too slow
@@ -394,7 +402,16 @@ async function startSegment() {
     if (mo && mo >= seg.startMonth && mo <= seg.targetMonth) stored[k] = v;
   }
 
+  // Every month after this one has been read, so how many orders they had says about how
+  // far down the list this one starts.
+  const current = L.ymd(new Date()).slice(0, 7), yearEnd = `${seg.year}-12`;
+  const last = current < yearEnd ? current : yearEnd;
+  const later = seg.targetMonth < last ? monthsBetween(L.offsetMonth(seg.targetMonth, 1), last) : [];
+  const newer = later.every(m => data.completedMonths[L.monthKey(scanState.baseUrl, m)])
+    ? Object.values(L.ordersForSite(data.orders, scanState.baseUrl)).filter(o => later.includes(o.date?.slice(0, 7))).length : 0;
+
   Object.assign(scanState, {
+    newer,
     year: seg.year,
     targetMonth: seg.targetMonth,
     startMonth: seg.startMonth,
@@ -544,8 +561,11 @@ async function discoverStep(orders) {
   const { targetMonth, currentStartIndex } = scanState;
   const lastMonth = orders[orders.length - 1].date?.slice(0, 7);
 
-  // If the page's last order is unreadable, it may already be from the target month.
-  if (lastMonth <= targetMonth || scanState.pageCards.at(-1) === null) {
+  if (orders[0].date?.slice(0, 7) > targetMonth && lastMonth <= targetMonth) {
+    // Newer orders at the top and target-or-older ones at the bottom: this is the boundary.
+    scanState.lo = scanState.hi = currentStartIndex;
+  } else if (lastMonth <= targetMonth || scanState.pageCards.at(-1) === null) {
+    // If the page's last order is unreadable, it may already be from the target month.
     // page contains target-or-older orders; boundary is here or earlier
     scanState.hi = currentStartIndex;
   } else {
@@ -564,7 +584,12 @@ async function discoverStep(orders) {
   }
 
   // Probe the midpoint, aligned to a page boundary
-  const mid = Math.floor((scanState.lo + scanState.hi) / (2 * PAGE_SIZE)) * PAGE_SIZE;
+  let mid = Math.floor((scanState.lo + scanState.hi) / (2 * PAGE_SIZE)) * PAGE_SIZE;
+  // The second page to look at is the one where the month should start, if that is known.
+  // When all of it is that month or older, the page before it settles where the month starts.
+  const guess = Math.floor(scanState.newer / PAGE_SIZE) * PAGE_SIZE;
+  if (scanState.probes === 1 && scanState.newer && guess >= scanState.lo && guess < scanState.hi) mid = guess;
+  if (scanState.probes === 2 && scanState.newer && guess === currentStartIndex && scanState.hi === guess) mid = guess - PAGE_SIZE;
   // Defensive: ensure mid moves forward, otherwise we'd loop forever
   const next = (mid === currentStartIndex) ? currentStartIndex + PAGE_SIZE : mid;
   return navigateToStartIndex(next);
@@ -616,7 +641,7 @@ async function collectStep(orders) {
   const { orders: allOrders } = await chrome.storage.local.get({ orders: {} });
   if (scanState !== scan) return;
   await chrome.storage.local.set({
-    orders: { ...allOrders, ...stored },
+    orders: L.withoutDoubles({ ...allOrders, ...stored }),
     lastScan: Date.now(),
     scanStatus: runningStatus(),
   });

@@ -182,6 +182,15 @@ const srv = https
   r = await scan(YM(8), YM(8));
   show('one old month by itself', r);
   assert(r.orders[old.id].refundedAmount > 0);
+  // A month further down the list is found without looking at more pages than needed.
+  // At most the first page, two to find it, the five its 30 orders can touch, and the balance page.
+  for (const m of [1, 2, 3]) {
+    if (YM(m).slice(0, 4) !== YM(0).slice(0, 4)) break;
+    const mine = await scan(YM(m), YM(m));
+    show(`${m} month${m > 1 ? 's' : ''} back, later months already read`, mine);
+    assert.equal(snap(mine.orders), snap(r.orders));
+    assert(mine.pages <= 9, `${mine.pages} pages`);
+  }
   // marks from an older version are not trusted
   await sw.evaluate(async () => {
     const { completedMonths: c } = await chrome.storage.local.get('completedMonths');

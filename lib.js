@@ -239,6 +239,15 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return Object.fromEntries(Object.entries(orders || {}).filter(([, o]) => !o.origin || o.origin === origin));
   }
 
+  // An order can be read once before its number has shown up on the page and again with it.
+  // Those are one order, so the copy without a number goes.
+  function withoutDoubles(orders) {
+    const same = (a, b) => a.date === b.date && a.amount === b.amount && (a.origin || '') === (b.origin || '')
+      && JSON.stringify(a.productNames || []) === JSON.stringify(b.productNames || []);
+    const numbered = Object.values(orders).filter(o => o.id);
+    return Object.fromEntries(Object.entries(orders).filter(([, o]) => o.id || !numbered.some(n => same(n, o))));
+  }
+
   // First month a refresh should cover: back to the oldest return still waiting
   // for its refund, but no more than four months.
   function refreshStartMonth(orders, now = new Date()) {
@@ -630,7 +639,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   return {
     DAY, LOCALE, ORIGINS, DEFAULT_SETTINGS, settingsFor, balanceKind, balanceKey, mergeBalance, matchBalance, applyBalance, refundedToCard, fullPrice,
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
-    monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
+    monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, withoutDoubles, refreshStartMonth, isReturnPending, returnsSummary,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     isBuyNowLabel, reachesLimit, shouldPause, shortTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
