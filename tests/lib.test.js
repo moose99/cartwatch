@@ -399,3 +399,47 @@ test('buttons that buy right away are recognized by their text', () => {
   for (const t of ['Buy now', ' Buy\n Now ', 'Buy Now with 1-Click', 'Buy now, Acme Soap 96 Pack', 'Buy it now']) assert.equal(L.isBuyNowLabel(t), true, t);
   for (const t of ['', null, 'Add to cart', 'Buy Again', 'Buy now, pay later', 'Auto buy when price drops', 'How to buy now']) assert.equal(L.isBuyNowLabel(t), false, String(t));
 });
+
+test('entries on the returns page are read, with where the money went', () => {
+  const now = new Date(2026, 11, 26), id = '112-0000001-0000001';
+  const read = (status, detail, x = {}) => L.parseReturn({ status, detail, price: '$20.00', orderId: id, itemId: 'i1', name: 'Acme Lamp', url: 'https://www.amazon.com/x/dp/B0ACME0001', ...x }, now);
+  const sums = r => [r.state, r.card, r.balance, r.other, r.date];
+  assert.deepEqual(read('Refund issued', '$1,022.55 will be credited to your Visa by Dec 28'),
+    { orderId: id, itemId: 'i1', asin: 'B0ACME0001', name: 'Acme Lamp', price: 20, state: 'refunded', card: 1022.55, balance: 0, other: 0, date: '2026-12-28' });
+  assert.deepEqual(sums(read('Return complete', '$9.99 is credited to your Amazon Balance on Dec 12')), ['refunded', 0, 9.99, 0, '2026-12-12']);
+  assert.deepEqual(sums(read('Return complete', '£5.00 is credited to your Visa on 3 Jan £2.50 is credited to your Gift Card balance on 3 Jan')), ['refunded', 5, 2.5, 0, '2027-01-03']);
+  assert.deepEqual(sums(read('Refund issued', "You don't need to return the item")), ['refunded', 0, 0, 0, null]);
+  assert.deepEqual(sums(read('Return started', 'Drop off by Dec 30')), ['waiting', 0, 0, 0, null]);
+  assert.equal(read('Return cancelled', '').state, 'cancelled');
+  assert.equal(read('', '$5.00'), null);
+  assert.equal(read('Refund issued', '', { orderId: 'nope' }).orderId, null);
+  assert.equal(L.parseReturn({ status: 'Refund issued', detail: '$5 is credited to your Visa on Dec 30', orderId: id }, new Date(2027, 0, 5)).date, '2026-12-30');
+});
+
+test('refunds from the returns page change spending only when they went to the card', () => {
+  const O = 'https://www.amazon.com';
+  const o = (id, amount, x = {}) => ({ [id]: { id, date: '2026-12-01', amount, refundedAmount: 0, origin: O, ...x } });
+  const r = (orderId, x) => ({ orderId, itemId: 'i', state: 'refunded', card: 0, balance: 0, other: 0, price: 10, ...x });
+  const orders = {
+    ...o('card', 50), ...o('balance', 50), ...o('two', 90, { refundUnknown: true }), ...o('known', 22.55, { refundedAmount: 22.55, refundComplete: true }),
+    ...o('noamount', 14), ...o('wait', 30), ...o('shipping', 25, { refundedAmount: 25, refundComplete: true }), ...o('wrong', 15, { refundedAmount: 15, refundToBalance: 15 }), ...o('other', 5),
+  };
+  const items = [r('card', { card: 20 }), r('balance', { balance: 20 }), r('two', { card: 30 }), r('two', { itemId: 'j', balance: 10 }), r('known', { card: 22.55 }),
+    r('noamount', {}), r('wait', { state: 'waiting' }), r('shipping', { balance: 21 }), r('wrong', { card: 15 }), r('other', { state: 'cancelled' })];
+  const a = L.applyReturns(orders, O, items), net = Object.fromEntries(Object.entries(a).map(([k, v]) => [k, L.netAmount(v)]));
+  assert.deepEqual(net, { card: 30, balance: 50, two: 60, known: 0, noamount: 14, wait: 30, shipping: 25, wrong: 0, other: 5 });
+  assert.deepEqual([a.wait.returnStarted, a.noamount.refundUnknown, a.two.refundUnknown, a.other.returnStarted], [true, true, false, undefined]);
+  assert.deepEqual(L.applyReturns(a, O, items), a, 'applying it twice changes nothing');
+  assert.equal(L.applyReturns(orders, 'https://www.amazon.ca', items).card.refundedAmount, 0);
+
+  const s = L.returnsSummary(a, items);
+  assert.deepEqual([s.waiting.length, s.done.length, s.pending.length, s.refunded.length], [1, 8, 0, 0]);
+  assert.equal(s.pendingTotal, 10);
+  assert.equal(Math.round(s.refundedTotal * 100) / 100, 138.55);
+});
+
+test('refunds that drop off the returns page are kept', () => {
+  const r = (itemId, state = 'refunded') => ({ orderId: 'x', itemId, state });
+  const all = L.mergeReturns([r('a'), r('b'), r('c', 'waiting')], [r('b'), r('d')]);
+  assert.deepEqual(all.map(i => [i.itemId, !!i.old]), [['b', false], ['d', false], ['a', true]]);
+});

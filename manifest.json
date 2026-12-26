@@ -59,6 +59,20 @@
     },
     {
       "matches": [
+        "https://www.amazon.com/your-returns*",
+        "https://www.amazon.co.uk/your-returns*",
+        "https://www.amazon.ca/your-returns*",
+        "https://www.amazon.com.au/your-returns*",
+        "https://www.amazon.in/your-returns*"
+      ],
+      "js": [
+        "lib.js",
+        "returns.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://www.amazon.com/*",
         "https://www.amazon.co.uk/*",
         "https://www.amazon.ca/*",

@@ -6,6 +6,8 @@
 //     the oldest order on the page is at or before the target month.
 //   Phase 'collect'  - linear scan forward from that boundary, collecting target-month
 //     orders, until we hit an order older than the target month.
+//   Phase 'returns'  - only for "Update returns": reads Amazon's Your Returns page.
+//   Phase 'balance'  - reads the gift card balance page, if any order could involve it.
 
 importScripts('lib.js');
 const L = globalThis.CartWatchLib;
@@ -159,13 +161,16 @@ function isStale(s) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startScan') {
-    beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth, { force: !!msg.force, all: !!msg.all }).catch(console.error);
+    beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth, { force: !!msg.force, all: !!msg.all, returns: !!msg.returns }).catch(console.error);
   }
-  if (msg.type === 'pageScraped' && scanState && scanState.phase !== 'balance' && sender.tab?.id === scanState.tabId) {
+  if (msg.type === 'pageScraped' && scanState && !scanState.extra && sender.tab?.id === scanState.tabId) {
     handlePageScraped(msg).catch(console.error);
   }
   if (msg.type === 'balanceScraped' && scanState?.phase === 'balance' && sender.tab?.id === scanState.tabId) {
     handleBalancePage(msg).catch(console.error);
+  }
+  if (msg.type === 'returnsScraped' && scanState?.phase === 'returns' && sender.tab?.id === scanState.tabId) {
+    finishReturns(msg.found, msg.items).catch(console.error);
   }
   if (msg.type === 'pageLoaded' && scanState && sender.tab?.id === scanState.tabId) {
     armPageTimer(); // it loaded, so give it the full time again to show the orders
@@ -218,8 +223,10 @@ async function pageOverdue(step) {
   const timer = pageTimer, scan = scanState;
   const tab = await chrome.tabs.get(scan.tabId).catch(() => null);
   if (scanState !== scan || pageTimer !== timer) return; // the page arrived meanwhile
-  // The orders are already saved, so a missing balance page never fails the scan.
-  if (scan.phase === 'balance' && (step >= 2 || /\/(ap|gp\/sign-in)\//i.test(tab?.url || ''))) return finishBalance(false);
+  // The orders are already saved, so a missing returns or balance page never fails the scan.
+  if (scan.extra && (step >= 2 || /\/(ap|gp\/sign-in)\//i.test(tab?.url || ''))) {
+    return scan.phase === 'returns' ? finishReturns(false) : finishBalance(false);
+  }
   if (tab?.url && /\/(ap\/signin|ap\/identifierselect|gp\/sign-in)/i.test(tab.url)) {
     return failScan('You are not signed in to Amazon. Please sign in to Amazon in any tab, then try again.', true);
   }
@@ -327,11 +334,12 @@ function splitIntoYearSegments(startMonth, endMonth) {
 //   ones (see lib.js), which cannot change any more.
 // all: read the settled ones too.
 // quiet: started by a page visit, not by the user.
-async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all = false, quiet = false } = {}) {
+// returns: read Amazon's returns page too.
+async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all = false, quiet = false, returns = false } = {}) {
   if (!startMonth) startMonth = targetMonth;
   if (scanState && !isStale(scanState)) {
     // Busy. Remember what the user asked for and run it next; a background refresh can wait.
-    if (!quiet) pendingScan = [baseUrl, targetMonth, startMonth, { force, all }];
+    if (!quiet) pendingScan = [baseUrl, targetMonth, startMonth, { force, all, returns }];
     return;
   }
 
@@ -339,6 +347,8 @@ async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all 
   const scan = scanState = {
     force,
     quiet,
+    returns,
+    extra: false,              // true once the orders are done and only the returns or balance page is left
     baseUrl,
     startedAt: Date.now(),
     begunAt: Date.now(),
@@ -638,10 +648,10 @@ async function collectStep(orders) {
   // Read the full order history, merge this month's updates, then write everything
   // in a single call. scanState.stored holds only the target month so we must
   // merge rather than replace.
-  const { orders: allOrders } = await chrome.storage.local.get({ orders: {} });
+  const { orders: allOrders, returns } = await chrome.storage.local.get({ orders: {}, returns: {} });
   if (scanState !== scan) return;
   await chrome.storage.local.set({
-    orders: L.withoutDoubles({ ...allOrders, ...stored }),
+    orders: L.applyReturns(L.withoutDoubles({ ...allOrders, ...stored }), scan.baseUrl, returns[scan.baseUrl]?.items),
     lastScan: Date.now(),
     scanStatus: runningStatus(),
   });
@@ -689,6 +699,37 @@ async function finalizeSegment(opts = {}) {
   if (scanState.segments.length > 0) {
     return startSegment();
   }
+  return scanState.returns ? startReturns() : startBalance();
+}
+
+// --- Amazon's returns page ---
+
+async function startReturns() {
+  const scan = scanState;
+  Object.assign(scan, { phase: 'returns', extra: true });
+  await chrome.storage.local.set({ scanStatus: { ...runningStatus(), returns: true } });
+  if (scanState !== scan) return;
+  await openExtraPage(`${scan.baseUrl}/your-returns`);
+}
+
+async function finishReturns(ok, items = []) {
+  const scan = scanState;
+  clearPageTimer();
+  scan.startedAt = Date.now();
+  if (ok) {
+    scan.pages++;
+    scan.phase = 'returnsRead'; // the page may answer only once
+    const { orders, returns } = await chrome.storage.local.get({ orders: {}, returns: {} });
+    if (scanState !== scan) return;
+    const all = L.mergeReturns(returns[scan.baseUrl]?.items, items);
+    await chrome.storage.local.set({
+      returns: { ...returns, [scan.baseUrl]: { at: Date.now(), items: all } },
+      orders: L.applyReturns(orders, scan.baseUrl, all),
+    });
+    if (scanState !== scan) return;
+  } else {
+    scan.returnsFailed = true;
+  }
   return startBalance();
 }
 
@@ -706,14 +747,15 @@ async function startBalance() {
   const saved = balance[baseUrl] || { from: null, entries: [] };
   Object.assign(scanState, {
     phase: 'balance',
+    extra: true,
     ledger: { saved, known: new Set(saved.entries.map(L.balanceKey)), read: [], pages: 0, want: `${scanState.requestedStart}-01` },
   });
   await chrome.storage.local.set({ scanStatus: { ...runningStatus(), balance: true } });
   if (scanState !== scan) return;
-  await openBalancePage(`${baseUrl}/gc/balance`);
+  await openExtraPage(`${baseUrl}/gc/balance`);
 }
 
-async function openBalancePage(url) {
+async function openExtraPage(url) {
   scanState.askedAt = Date.now();
   await chrome.tabs.update(scanState.tabId, { url });
   armPageTimer();
@@ -735,7 +777,7 @@ async function handleBalancePage({ found, entries, next }) {
   if (reached || !next || !entries.length || ledger.pages >= 40 || !next.startsWith(`${baseUrl}/gc/balance`)) {
     return finishBalance(true, covered || reached || !next);
   }
-  return openBalancePage(next);
+  return openExtraPage(next);
 }
 
 // complete: whether it was read all the way back, so the next scan can stop early.
@@ -744,13 +786,13 @@ async function finishBalance(ok, complete = false) {
   clearPageTimer();
   if (ok) {
     const { baseUrl, ledger } = scanState;
-    const { orders, balance } = await chrome.storage.local.get({ orders: {}, balance: {} });
+    const { orders, balance, returns } = await chrome.storage.local.get({ orders: {}, balance: {}, returns: {} });
     if (scanState !== scan) return;
     const entries = L.mergeBalance(ledger.saved.entries, ledger.read);
     const from = !complete ? ledger.saved.from : ledger.saved.from && ledger.saved.from < ledger.want ? ledger.saved.from : ledger.want;
     await chrome.storage.local.set({
       balance: { ...balance, [baseUrl]: { from: from || '9999-99-99', entries } },
-      orders: L.applyBalance(orders, baseUrl, entries),
+      orders: L.applyReturns(L.applyBalance(orders, baseUrl, entries), baseUrl, returns[baseUrl]?.items),
     });
     if (scanState !== scan) return;
   } else {
@@ -768,7 +810,7 @@ async function finishScan() {
   scanState.tabId = null;
   if (tabId) { try { await chrome.tabs.remove(tabId); } catch (e) {} }
   if (scanState !== scan) return;
-  const { cumScanned: scanned, cumMonthFound: monthFound, overallStartMonth, overallTargetMonth, didWork, cumUnread, skippedMonths, balanceFailed } = scanState;
+  const { cumScanned: scanned, cumMonthFound: monthFound, overallStartMonth, overallTargetMonth, didWork, cumUnread, skippedMonths, balanceFailed, returnsFailed } = scanState;
   const storageUpdate = { scanTabId: null };
   if (!didWork) {
     storageUpdate.scanStatus = { scanning: false, upToDate: true };
@@ -779,6 +821,7 @@ async function finishScan() {
     };
     if (skippedMonths) finalStatus.info = `Skipped ${skippedMonths} older ${skippedMonths === 1 ? 'month' : 'months'} already read in full.`;
     if (balanceFailed) finalStatus.info = "Couldn't read your gift card balance page, so refunds to your balance may be missing from your spending.";
+    if (returnsFailed) finalStatus.info = "Couldn't read Amazon's returns page, so this list may be missing some returns and amounts. Try again later.";
     if (cumUnread) finalStatus.info = `${cumUnread} ${cumUnread === 1 ? 'order' : 'orders'} couldn't be read, so your totals may be too low. Try again later.`;
     if (monthFound === 0) {
       const label = overallStartMonth === overallTargetMonth ? overallTargetMonth : `${overallStartMonth} to ${overallTargetMonth}`;

@@ -15,7 +15,7 @@ globalThis.CartWatchViews = (() => {
 
   const get = keys => chrome.storage.local.get(keys);
   const getData = async () => {
-    const d = await get({ orders: {}, holds: [], settings: {}, subs: {}, amazonOrigin: null, completedMonths: {} });
+    const d = await get({ orders: {}, holds: [], settings: {}, subs: {}, amazonOrigin: null, completedMonths: {}, returns: {} });
     d.origin = d.amazonOrigin || 'https://www.amazon.com';
     d.symbol = L.ORIGINS[d.origin].symbol;
     d.orders = L.ordersForSite(d.orders, d.origin);
@@ -123,41 +123,59 @@ globalThis.CartWatchViews = (() => {
   const excludedReturns = new Set(); // ship-to names the user has unticked
 
   async function renderReturns() {
-    const { orders, origin, symbol } = await getData();
-    const s = L.returnsSummary(filterByPerson('returns', orders, excludedReturns, renderReturns));
+    const { orders, returns, origin, symbol } = await getData();
+    const shown = filterByPerson('returns', orders, excludedReturns, renderReturns);
+    // Amazon's returns page doesn't say who an item was for. The order does, if it is saved.
+    const known = new Set(Object.values(orders).map(o => o.id)), kept = new Set(Object.values(shown).map(o => o.id));
+    const s = L.returnsSummary(shown, (returns[origin]?.items || []).filter(r => kept.has(r.orderId) || !known.has(r.orderId)));
     const filtered = excludedReturns.size > 0;
     const wrap = $('returns-people-btn').parentElement;
     wrap.parentElement.hidden = wrap.hidden;
-    const n = s.pending.length;
-    $('returns-headline').textContent = n ? `${L.fmtMoney(symbol, s.pendingTotal)} due back` : s.refunded.length ? 'No refunds due' : 'No returns found';
+    const n = s.pending.length + s.waiting.length, any = s.refunded.length + s.done.length > 0;
+    $('returns-headline').textContent = n ? `${L.fmtMoney(symbol, s.pendingTotal)} due back` : any ? 'No refunds due' : 'No returns found';
     $('returns-sub').textContent = n ? `${n === 1 ? '1 return is' : `${n} returns are`} still waiting for a refund.`
-      : s.refunded.length ? 'Amazon has paid back every return we found.' : filtered ? 'None for the people you picked.' : 'None in the months scanned so far.';
+      : any ? 'Amazon has paid back every return we found.' : filtered ? 'None for the people you picked.' : 'None in the months scanned so far.';
     $('returns-refunded-total').textContent = L.fmtMoney(symbol, s.refundedTotal);
     $('returns-link').href = `${origin}/your-returns`;
 
-    const row = (o, status, amount) => el(o.id ? 'a' : 'div', {
-      class: 'item', ...(o.id && { href: L.orderUrl(origin, o.id), target: '_blank', rel: 'noopener', title: 'Open this order on Amazon' }),
-    }, categoryTile(o.productNames?.[0] || o.productName || ''),
+    const row = (id, name, note, amount) => el(id ? 'a' : 'div', {
+      class: 'item', ...(id && { href: L.orderUrl(origin, id), target: '_blank', rel: 'noopener', title: 'Open this order on Amazon' }),
+    }, categoryTile(name),
       el('span', { class: 'item-text' },
-        el('span', { class: 'item-name' }, orderName(o)),
-        el('span', { class: 'item-note' }, `${shortDate(o.date)}, ${status}`),
-        o.id && el('span', { class: 'item-open' }, icon('open', 15), 'Open on Amazon')),
-      amount !== null && el('span', { class: 'amount' }, L.fmtMoney(symbol, amount)));
+        el('span', { class: 'item-name' }, name),
+        el('span', { class: 'item-note' }, note),
+        id && el('span', { class: 'item-open' }, icon('open', 15), 'Open on Amazon')),
+      amount > 0 && el('span', { class: 'amount' }, L.fmtMoney(symbol, amount)));
+    const orderRow = (o, status, amount) => row(o.id, orderName(o), `${shortDate(o.date)}, ${status}`, amount);
+    const itemRow = r => {
+      const amount = L.returnAmount(r), name = r.name || 'Unknown item';
+      if (r.state === 'waiting') return row(r.orderId, name, 'Return started', amount || r.price);
+      if (!amount) return row(r.orderId, name, 'Refunded, amount not shown by Amazon', 0);
+      const to = r.balance && r.card ? ' to your card and balance' : r.balance ? ' to your balance' : r.card ? ' to your card' : '';
+      const due = r.date > L.ymd(new Date());
+      return row(r.orderId, name, `${due ? 'Refund on its way' : 'Refunded'}${to}${r.date ? `, ${due ? 'by ' : ''}${shortDate(r.date)}` : ''}`, amount);
+    };
 
-    const nodes = [];
-    if (n) nodes.push(el('h2', { class: 'day' }, 'Waiting for a refund'), ...s.pending.map(o => row(o, 'return started', o.amount)));
+    const nodes = [], heading = text => nodes.push(el('h2', { class: 'day' }, text));
+    if (n) {
+      heading('Waiting for a refund');
+      nodes.push(...s.waiting.map(itemRow), ...s.pending.map(o => orderRow(o, 'return started', o.amount)));
+    }
+    const recent = s.done.filter(r => !r.old), older = s.done.filter(r => r.old);
+    if (recent.length) { heading("Refunded, from Amazon's last 3 months"); nodes.push(...recent.map(itemRow)); }
+    if (older.length) { heading('Refunded earlier'); nodes.push(...older.map(itemRow)); }
     let month = null;
     for (const o of s.refunded) {
       if (o.date.slice(0, 7) !== month) {
         const label = new Date(`${o.date.slice(0, 7)}-01T00:00`).toLocaleDateString(L.LOCALE,
           { month: 'long', year: o.date.startsWith(String(new Date().getFullYear())) ? undefined : 'numeric' });
-        nodes.push(el('h2', { class: 'day' }, month === null ? `Ordered in ${label}` : label));
+        heading(month === null ? `${s.done.length ? 'Other refunds, ordered' : 'Ordered'} in ${label}` : label);
         month = o.date.slice(0, 7);
       }
-      nodes.push(!(o.refundedAmount > 0) ? row(o, 'partly refunded, amount not shown', null)
-        : row(o, (o.refundedAmount >= o.amount ? 'fully refunded' : 'partly refunded') + (o.refundToBalance > 0 ? ' to your balance' : ''), o.refundedAmount));
+      nodes.push(!(o.refundedAmount > 0) ? orderRow(o, 'partly refunded, amount not shown', 0)
+        : orderRow(o, (o.refundedAmount >= o.amount ? 'fully refunded' : 'partly refunded') + (o.refundToBalance > 0 ? ' to your balance' : ''), o.refundedAmount));
     }
-    $('returns-list').replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'empty' }, filtered ? 'No returns for the people you picked.' : 'Returns and refunds will show up here after a scan.')]));
+    $('returns-list').replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'empty' }, filtered ? 'No returns for the people you picked.' : 'Click "Update returns" below to read your returns and refunds from Amazon.')]));
   }
 
   // --- Prices ---
@@ -429,7 +447,7 @@ globalThis.CartWatchViews = (() => {
     const { orders } = await getData();
     if (tab === 'returns') {
       const start = L.refreshStartMonth(orders), recent = L.offsetMonth(thisMonth(), -2);
-      return { startMonth: start < recent ? start : recent, targetMonth: thisMonth() };
+      return { returns: true, startMonth: start < recent ? start : recent, targetMonth: thisMonth() };
     }
     return { startMonth: thisMonth(), targetMonth: thisMonth() };
   }

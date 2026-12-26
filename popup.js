@@ -357,7 +357,7 @@
     const step = scanning && {
       opening: 'Opening Amazon', loading: 'Loading orders', finding: `Finding ${shortMonth(status.currentScanMonth || status.targetMonth || viewMonth)}`,
     }[status.step];
-    if (scanning) $('scan-label').textContent = status.balance ? 'Checking balance' : step || (!p ? 'Starting...' : p.of > 1 ? `Month ${p.month} of ${p.of}` : `Reading ${Math.round(p.pct)}%`);
+    if (scanning) $('scan-label').textContent = status.returns ? 'Checking returns' : status.balance ? 'Checking balance' : step || (!p ? 'Starting...' : p.of > 1 ? `Month ${p.month} of ${p.of}` : `Reading ${Math.round(p.pct)}%`);
     else labelScanButton();
     $('scan-btn').classList.toggle('scanning', !!scanning);
     $('scan-btn').classList.toggle('searching', !!step);

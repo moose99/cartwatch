@@ -126,7 +126,6 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // balance is tried first, because its refund always goes back to the balance.
   function matchBalance(orders, entries) {
     const list = Object.values(orders || {}).filter(o => o.id && o.date), byId = new Map(list.map(o => [o.id, o]));
-    const cents = n => Math.round((n || 0) * 100);
     const paid = {}, back = {}, settled = new Set();
     for (const e of entries) if (e.kind === 'used' && e.orderId) paid[e.orderId] = (paid[e.orderId] || 0) + cents(e.amount);
     const daysAfter = (o, e) => (Date.parse(e.date) - Date.parse(o.date)) / DAY;
@@ -267,16 +266,91 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return !!o.returnStarted && !o.cancelled && !o.refundComplete && !o.refundUnknown && !(o.refundedAmount > 0);
   }
 
-  function returnsSummary(orders) {
+  const cents = n => Math.round((n || 0) * 100);
+
+  // Amazon's returns page writes dates without a year ("Dec 26"), and they can be a few
+  // days ahead. Takes the year that puts the date closest to today.
+  function parseShortDate(text, now = new Date()) {
+    const M = '((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)';
+    const m = text.match(new RegExp(`\\b(?:${M}\\.? (\\d{1,2})|(\\d{1,2}) ${M})\\b(?:,? (\\d{4})\\b)?`));
+    if (!m) return null;
+    const day = `${m[1] || m[4]} ${m[2] || m[3]}`, y = now.getFullYear();
+    const dates = (m[5] ? [m[5]] : [y - 1, y, y + 1]).map(year => new Date(`${day}, ${year}`)).filter(d => !isNaN(d));
+    return dates.length ? ymd(dates.sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0]) : null;
+  }
+
+  // One entry on Amazon's returns page, from its texts. Money is split by where it went:
+  // to the card (or bank), to the Amazon balance, or not said. Null if it can't be read.
+  function parseReturn({ status, detail = '', price, orderId, itemId, name, url }, now = new Date()) {
+    if (!status || !(name || orderId)) return null;
+    const refunded = /\brefund issued|\breturn complete|\brefund complete|\brefunded\b/i.test(status);
+    const sums = { card: 0, balance: 0, other: 0 };
+    for (const [, n, rest] of detail.matchAll(/[$£₹]\s*(\d[\d,]*(?:\.\d{1,2})?)([^$£₹]*)/g)) {
+      const to = /\b(?:balance|gift card)\b/i.test(rest) ? 'balance' : /\bto your\b/i.test(rest) ? 'card' : 'other';
+      sums[to] += cents(parseAmount(n));
+    }
+    return {
+      orderId: /^[A-Z0-9]{3}-\d{7}-\d{7}$/.test(orderId || '') ? orderId : null,
+      itemId: itemId || null, asin: asinFromUrl(url), name: name || null, price: parseAmount(price),
+      state: /\bcancel/i.test(status) ? 'cancelled' : refunded ? 'refunded' : 'waiting',
+      card: sums.card / 100, balance: sums.balance / 100, other: sums.other / 100,
+      date: refunded ? parseShortDate(detail, now) : null,
+    };
+  }
+
+  const returnAmount = r => (cents(r.card) + cents(r.balance) + cents(r.other)) / 100;
+
+  // Amazon's page only goes back 90 days, so refunds that have dropped off it are kept.
+  function mergeReturns(saved, read) {
+    const key = r => `${r.orderId}|${r.itemId || r.asin || r.name}`, keys = new Set(read.map(key));
+    return [...read, ...(saved || []).filter(r => r.state === 'refunded' && !keys.has(key(r))).map(r => ({ ...r, old: true }))];
+  }
+
+  // Puts what the returns page said on the orders. It only ever adds to what the order list
+  // showed, so it can be applied again after every read of the orders.
+  function applyReturns(orders, origin, items) {
+    const byOrder = new Map();
+    for (const r of items || []) if (r.orderId && r.state !== 'cancelled') byOrder.set(r.orderId, [...(byOrder.get(r.orderId) || []), r]);
+    if (!byOrder.size) return orders;
+    return Object.fromEntries(Object.entries(orders).map(([k, o]) => {
+      const list = byOrder.get(o.id);
+      if (!list || (o.origin && o.origin !== origin) || o.cancelled) return [k, o];
+      const done = list.filter(r => r.state === 'refunded');
+      const sum = field => done.reduce((s, r) => s + cents(r[field]), 0);
+      const card = sum('card'), balance = sum('balance'), all = card + balance + sum('other');
+      if (!done.length) return [k, o.refundedAmount > 0 || o.refundComplete || o.refundUnknown ? o : { ...o, returnStarted: true }];
+      if (!all) return [k, o.refundedAmount > 0 ? o : { ...o, returnStarted: false, refundUnknown: true }];
+
+      const refunded = Math.max(all, cents(o.refundedAmount));
+      // Trust this page on where the money went when it accounts for the whole refund. A full
+      // refund is taken from the order's total, so it can differ a little from what was paid back.
+      let toBalance = cents(o.refundToBalance);
+      if (card + balance >= refunded) toBalance = balance;
+      else if (o.refundComplete && balance === all) toBalance = refunded;
+      else toBalance = Math.max(toBalance, balance);
+      const { refundToBalance, ...rest } = o;
+      return [k, { ...rest, returnStarted: false, refundUnknown: false, refundedAmount: refunded / 100, ...(toBalance && { refundToBalance: toBalance / 100 }) }];
+    }));
+  }
+
+  // Returns waiting for a refund, and the ones refunded. An order that is on Amazon's
+  // returns page is listed by item, from there. items: what was saved from that page.
+  function returnsSummary(orders, items = []) {
+    const byId = new Map(Object.values(orders || {}).filter(o => o.id).map(o => [o.id, o]));
+    // The order list may have been read later and know that a refund has since come.
+    const listed = items.filter(r => r.state !== 'cancelled' && !(r.state === 'waiting' && byId.get(r.orderId)?.refundComplete));
+    const onPage = new Set(listed.map(r => r.orderId));
+    const waiting = listed.filter(r => r.state === 'waiting'), done = listed.filter(r => r.state === 'refunded');
     const byDate = (a, b) => b.date.localeCompare(a.date);
-    const all = Object.values(orders || {}).filter(o => o.date && !o.cancelled);
+    const all = Object.values(orders || {}).filter(o => o.date && !o.cancelled && !(o.id && onPage.has(o.id)));
     const pending = all.filter(isReturnPending).sort(byDate);
     const refunded = all.filter(o => o.refundedAmount > 0 || o.refundUnknown).sort(byDate);
     return {
+      waiting, done,
       pending,
       refunded,
-      pendingTotal: pending.reduce((s, o) => s + (o.amount || 0), 0),
-      refundedTotal: refunded.reduce((s, o) => s + (o.refundedAmount || 0), 0),
+      pendingTotal: pending.reduce((s, o) => s + (o.amount || 0), 0) + waiting.reduce((s, r) => s + (returnAmount(r) || r.price || 0), 0),
+      refundedTotal: refunded.reduce((s, o) => s + (o.refundedAmount || 0), 0) + done.reduce((s, r) => s + returnAmount(r), 0),
     };
   }
 
@@ -643,6 +717,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     DAY, LOCALE, ORIGINS, DEFAULT_SETTINGS, settingsFor, balanceKind, balanceKey, mergeBalance, matchBalance, applyBalance, refundedToCard, fullPrice,
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, withoutDoubles, refreshStartMonth, isReturnPending, returnsSummary,
+    parseReturn, returnAmount, mergeReturns, applyReturns,
     asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     isBuyNowLabel, reachesLimit, shouldPause, shortTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, isReload, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,

@@ -49,7 +49,7 @@ CartWatch is an independent project and is not affiliated with Amazon.
 
 - **alarms** (new): checks twice an hour whether an item on hold has reached the date the user picked.
 - **notifications** (new, optional): shows a notification when a hold ends. Only requested if the user turns on "Show a notification when a hold ends" in Settings.
-- **Amazon site access** (same sites as before, now used on more pages): shows the budget strip, pauses purchase buttons, reads order history and gift card balance activity (when the user asks, and by itself at most twice a day unless turned off in Settings), and checks the price of items on hold.
+- **Amazon site access** (same sites as before, now used on more pages): shows the budget strip, pauses purchase buttons, reads order history and gift card balance activity (when the user asks, and by itself at most twice a day unless turned off in Settings), reads the Your Returns page (only when the user clicks "Update returns"), and checks the price of items on hold.
 
 ## Before publishing
 

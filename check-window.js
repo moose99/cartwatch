@@ -21,7 +21,7 @@
         el('button', { class: 'nav-btn overlay-close', 'aria-label': 'Close', 'data-icon': 'close', 'data-size': '17' })),
       el('div', { class: 'modal-body' }, status, report,
         el('div', { class: 'btn-row' }, start, copy),
-        el('p', { class: 'fine' }, 'Opens your orders, gift card balance, one product and your cart in background tabs, then closes them. It only looks: nothing is clicked, bought or changed. The report has no names, products, prices or order numbers.'))));
+        el('p', { class: 'fine' }, 'Opens your orders, gift card balance, returns, one product and your cart in background tabs, then closes them. It only looks: nothing is clicked, bought or changed. The report has no names, products, prices or order numbers.'))));
   overlay.style.display = 'none';
   document.getElementById('confirm-overlay').before(overlay);
 
@@ -91,6 +91,9 @@
         say('Checking your gift card balance page...');
         add('GIFT CARD BALANCE PAGE', await checkPage('balance', `${site}/gc/balance`));
       }
+
+      say('Checking your returns page...');
+      add('RETURNS PAGE', await checkPage('returns', `${site}/your-returns`));
 
       say('Checking a product page...');
       let product = null;

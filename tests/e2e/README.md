@@ -24,6 +24,7 @@ node scanning.js  # or one at a time
 - `check.js` - the "Check Amazon pages" report: good pages, changed pages, sign-in, nothing private in it
 - `check-button.js` - the "Check a Buy now button" report: panel, frame, closed-off part, stopped clicks, nothing private in it
 - `strip.js` - dragging the strip
+- `returns.js` - "Update returns": Amazon's Your Returns page, refunds to the card or the balance, and the page missing
 - `months.js` - months not scanned yet, what the Update button says, Trends rows, gift cards in Prices
 - `welcome.js` - the budget offered when the window opens without one
 - `small-purchases.js` - what pauses and what doesn't
