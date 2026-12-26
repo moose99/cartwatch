@@ -81,8 +81,13 @@ input::-webkit-inner-spin-button { appearance: none; }
 .chip[aria-pressed=true], .chip.on { background: var(--brand); color: #fff; }
 .chip .icon, .pill .icon { stroke-width: 2.6; }
 .pill .icon-thin { stroke-width: 1.8; }
-.chip-select { padding: 0; }
-.chip-select select { height: 32px; padding: 0 28px 0 10px; border: 0; border-radius: 8px; font-weight: 500; appearance: none; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%2314211D' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 3.500 5 6.500l3-3'/%3E%3C/svg%3E") no-repeat right 10px center / 10px; }
+/* A filter that is on or off, with a box that is ticked when it is on. */
+.chip-tick::before { content: ''; flex: none; width: 14px; height: 14px; border: 1.5px solid var(--muted); border-radius: 4px; }
+.chip-tick[aria-pressed=true]::before { border-color: #fff; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%2314211D' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5.200 4.200 7.400 8 3'/%3E%3C/svg%3E") no-repeat center / 11px; }
+/* The filters stay on one line with the sorting: a long name is cut short first. */
+.toolbar-prices .menu-wrap { flex: 0 1 auto; min-width: 0; }
+.toolbar-prices .menu-wrap .chip { max-width: min(190px, 100%); }
+@media (min-width: 386px) { .toolbar-prices { flex-wrap: nowrap; } }
 .sort-wrap { display: flex; flex-direction: row-reverse; align-items: center; gap: 5px; height: 32px; margin-left: auto; color: var(--muted); }
 .sort-wrap select { border: 0; background: none; appearance: none; font-weight: 500; text-align: right; text-align-last: right; border-radius: 4px; }
 .text-btn { height: 32px; font-weight: 500; color: var(--link); display: inline-flex; align-items: center; gap: 6px; text-decoration: none; white-space: nowrap; border-radius: 6px; }

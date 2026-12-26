@@ -272,7 +272,7 @@ const runningStatus = () => ({
   }),
 });
 
-// Shown when pointing at "Last scanned", to see how long scans really take.
+// Shown when pointing at "Updated", to see how long scans really take.
 const scanStats = () => ({
   pages: scanState.pages, reloads: scanState.reloads, slowest: Math.round(scanState.slowest),
   seconds: Math.round((Date.now() - scanState.begunAt) / 1000),

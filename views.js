@@ -42,7 +42,9 @@ globalThis.CartWatchViews = (() => {
     const people = new Set(Object.values(orders).map(o => o.shipTo).filter(Boolean));
     const button = $(`${tab}-people-btn`);
     UI.fillChecks($(`${tab}-people-menu`), people, excluded, 'Everyone', onChange);
-    UI.chipLabel(button, UI.peopleLabel(people, excluded), excluded.size > 0);
+    // Prices has the least room, so "2 of 4 people" is just "2 people" there.
+    const label = UI.peopleLabel(people, excluded);
+    UI.chipLabel(button, tab === 'prices' ? label.replace(/ of \d+ people$/, ' people') : label, excluded.size > 0);
     button.parentElement.hidden = people.size < 2;
     return Object.fromEntries(Object.entries(orders).filter(([, o]) => !(o.shipTo && excluded.has(o.shipTo))));
   }

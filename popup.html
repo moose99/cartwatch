@@ -53,6 +53,7 @@
           <option value="date-asc">Oldest first</option>
           <option value="amount-desc">Highest first</option>
           <option value="amount-asc">Lowest first</option>
+          <option value="name-asc">Name, A to Z</option>
         </select>
       </label>
     </div>
@@ -136,18 +137,18 @@
         <input type="search" id="prices-search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
       </label>
     </header>
-    <div class="toolbar toolbar-wrap">
+    <div class="toolbar toolbar-prices">
       <div class="menu-wrap">
         <button id="prices-people-btn" class="chip"></button>
         <div id="prices-people-menu" class="menu" hidden></div>
       </div>
-      <label class="chip chip-select">
-        <select id="prices-sort" aria-label="Sort by">
-          <option value="increase">Biggest increase</option>
+      <button id="prices-subs" class="chip chip-tick" aria-pressed="false" title="Show only what you buy with Subscribe &amp; Save">Subscribe &amp; Save</button>
+      <label class="sort-wrap" data-icon="sort" data-size="15">
+        <select id="prices-sort" aria-label="Sort items">
+          <option value="increase">Biggest rise</option>
           <option value="name">Name, A to Z</option>
         </select>
       </label>
-      <button id="prices-subs" class="chip" aria-pressed="false">Subscribe &amp; Save</button>
     </div>
     <div class="scroll">
       <div id="prices-aside" class="aside" hidden>

@@ -55,8 +55,16 @@ const order = (month, amount, title, x = {}) => ({ id: `111-${++n}`, date: `${ym
   assert.equal(await text('#orders-headline'), 'You spent $163.92');
   assert.match(await text('#orders-sub'), /^\$836\.08 left with \d+ days? to go$/);
   assert.equal(await label(), `Update ${name(0)}`);
-  assert.match(await text('#last-scan'), /Scanned today\n\d+:\d\d [AP]M/);
+  assert.match(await text('#last-scan'), /Updated\n\d+:\d\d [AP]M/);
   await shot('now');
+  await p.selectOption('#orders-sort', 'name-asc');
+  assert.deepEqual(await p.locator('#orders-list .item-name').allInnerTexts(), ['$10 Acme Gift Card [Digital Code]', '$10 Acme Gift Card [Digital Code]', 'Acme Lamp', 'Acme Tea']);
+  assert.equal(await p.locator('#orders-list .day').count(), 0);
+  assert.equal(await p.locator('#orders-list .item-note').count(), 4, 'each row says its date');
+  await shot('by-name');
+  await p.selectOption('#orders-sort', 'date-desc');
+  ok('orders can be sorted by name');
+
   await p.click('#prev-month');
   assert.equal(await text('#orders-headline'), 'You spent $1,475.37');
   assert.equal(await text('#orders-sub'), '$475.37 over');

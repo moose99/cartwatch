@@ -275,7 +275,9 @@
     const savedScroll = list.scrollTop;
     const [by, dir] = $('orders-sort').value.split('-');
     const sign = dir === 'desc' ? -1 : 1;
-    shown.sort((a, b) => sign * (by === 'amount' ? a.amount - b.amount : a.date.localeCompare(b.date)));
+    const name = o => o.productNames?.[0] || o.productName || 'Unknown order';
+    shown.sort((a, b) => (by === 'name' ? name(a).localeCompare(name(b), undefined, { sensitivity: 'base', numeric: true }) || b.date.localeCompare(a.date)
+      : sign * (by === 'amount' ? a.amount - b.amount : a.date.localeCompare(b.date))));
 
     if (!shown.length) {
       list.replaceChildren(el('p', { class: 'empty' }, hideCancelled || hideRefunded || excludedPeople.size || excludedPayments.size
@@ -291,7 +293,7 @@
       }
       // An order that is a fifth or more of the month is worth pointing out.
       const share = shown.length > 4 && spent > 0 ? L.netAmount(o) / spent : 0;
-      nodes.push(...orderRow(o, by === 'amount', share >= 0.2 ? Math.round(share * 100) : 0));
+      nodes.push(...orderRow(o, by !== 'date', share >= 0.2 ? Math.round(share * 100) : 0));
     }
     list.replaceChildren(...nodes);
     list.scrollTop = savedScroll;
@@ -377,9 +379,8 @@
     $('last-scan').title = status?.pages ? `Read ${status.pages} ${status.pages === 1 ? 'page' : 'pages'} in ${status.seconds} seconds. Slowest page: ${status.slowest} seconds. Loaded again: ${status.reloads}.` : '';
     if (lastScanTs) {
       const at = new Date(lastScanTs), today = L.ymd(at) === L.ymd(new Date());
-      const time = at.toLocaleTimeString(L.LOCALE, { hour: 'numeric', minute: '2-digit' });
-      lines(status?.upToDate ? 'Up to date' : today ? 'Scanned today' : 'Last scanned',
-        today ? time : `${at.toLocaleDateString(L.LOCALE, { month: 'short', day: 'numeric' })}, ${time}`);
+      lines(status?.upToDate ? 'Up to date' : 'Updated',
+        today ? at.toLocaleTimeString(L.LOCALE, { hour: 'numeric', minute: '2-digit' }) : at.toLocaleDateString(L.LOCALE, { month: 'short', day: 'numeric' }));
     } else {
       lines('Not scanned yet');
     }
