@@ -58,12 +58,12 @@ globalThis.CartWatchViews = (() => {
 
   // What the last price check found. Nothing to say until there has been one.
   function priceLine(h) {
-    if (h.price === null) return el('div', { class: 'hold-when' }, 'No price was shown when you held this.');
+    if (h.price === null) return el('div', { class: 'item-note' }, 'No price was shown when you held this.');
     if (!h.checkedAt) return null;
-    if (h.priceNow === null) return el('div', { class: 'hold-when' }, "Couldn't read the price today.");
-    if (h.priceNow === h.price) return el('div', { class: 'hold-when' }, `Same price on ${tsDate(h.checkedAt)}.`);
+    if (h.priceNow === null) return el('div', { class: 'item-note' }, "Couldn't read the price today.");
+    if (h.priceNow === h.price) return el('div', { class: 'item-note' }, `Same price on ${tsDate(h.checkedAt)}.`);
     const down = h.priceNow < h.price;
-    return el('div', { class: `hold-when ${down ? 'good' : 'bad'}` },
+    return el('div', { class: `item-note ${down ? 'good' : 'bad'}` },
       `Now ${L.fmtMoney(h.symbol, h.priceNow)}, ${down ? 'down' : 'up'} ${L.fmtMoney(h.symbol, h.priceNow - h.price)}`);
   }
 
@@ -79,23 +79,22 @@ globalThis.CartWatchViews = (() => {
 
   function holdRow(h) {
     const due = h.status === 'due';
-    const when = new Date(h.dueAt);
+    // The last action has no words, so everything fits on one line. Its name shows when pointing at it.
+    const short = (label, link) => { link.title = label; link.setAttribute('aria-label', label); return link; };
     return el('li', { class: 'hold' + (due ? ' hold-due' : '') },
-      el('div', { class: 'hold-top' },
-        el('div', { class: 'date-tile', 'aria-hidden': 'true' },
-          el('b', {}, when.toLocaleDateString(L.LOCALE, { month: 'short' })), el('span', {}, String(when.getDate()))),
-        el('div', { class: 'hold-text' },
-          el('div', { class: 'hold-name', title: h.title }, h.title),
-          el('div', { class: 'hold-when', title: tsDate(h.dueAt) }, due ? `Your wait ended ${tsDate(h.dueAt)}. Still want it?` : `Decide ${L.untilText(h.dueAt)}`),
+      el('div', { class: 'item' },
+        categoryTile(h.title),
+        el('div', { class: 'item-text' },
+          el('span', { class: 'item-name', title: h.title }, h.title),
+          el('span', { class: 'item-note' }, due ? `Your wait ended ${tsDate(h.dueAt)}. Still want it?` : `${tsDate(h.dueAt)}, decide ${L.untilText(h.dueAt)}`),
           priceLine(h)),
-        h.price !== null && el('span', { class: 'hold-price' }, L.fmtMoney(h.symbol, h.price))),
-      el('div', { class: 'hold-main' },
-        btn("Don't buy it", () => patchHold(h.id, { status: 'skipped' }), 'btn-main')),
+        h.price !== null && el('span', { class: 'amount' }, L.fmtMoney(h.symbol, h.price))),
       el('div', { class: 'hold-links' },
+        btn("Don't buy it", () => patchHold(h.id, { status: 'skipped' }), 'btn-main btn-xs'),
         extLink(h.url, 'open', 'Open on Amazon'),
         act('tag', checking.has(h.id) ? 'Checking...' : 'Check price', () => checkPrice(h), checking.has(h.id)),
-        due ? act('clock', 'Wait 1 more week', () => patchHold(h.id, { status: 'waiting', dueAt: Date.now() + 7 * L.DAY }))
-            : extLink(L.calendarUrl(h), 'calendar', 'Add to calendar')));
+        due ? short('Wait 1 more week', act('clock', '', () => patchHold(h.id, { status: 'waiting', dueAt: Date.now() + 7 * L.DAY })))
+            : short('Add to calendar', extLink(L.calendarUrl(h), 'calendar', ''))));
   }
 
   const sumText = totals => Object.entries(totals).map(([sym, n]) => L.fmtMoney(sym, n)).join(' + ');
