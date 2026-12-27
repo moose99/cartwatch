@@ -949,7 +949,7 @@ async function patchHold(id, patch) {
 async function checkHolds() {
   const { holds } = await chrome.storage.local.get({ holds: [] });
   updateBadge(holds);
-  for (const h of holds.filter(h => h.status === 'waiting' && h.dueAt <= Date.now())) {
+  for (const h of holds.filter(h => h.status === 'waiting' && h.dueAt !== null && h.dueAt <= Date.now())) {
     await patchHold(h.id, { status: 'due' });
     const priceNow = await checkHoldPrice(h.id).catch(() => null);
     if (!await canNotify()) continue;

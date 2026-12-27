@@ -186,6 +186,7 @@ a.item:hover { background: var(--panel); }
 /* Lines up with the item's name. */
 .hold-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: 2px 8px 0 62px; }
 .hold-links .text-btn { gap: 4px; font-size: 12px; }
+.hold-links.remind { padding-top: 6px; }
 .hold-links .icon { width: 13px; height: 13px; }
 
 /* Returns */

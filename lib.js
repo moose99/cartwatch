@@ -588,17 +588,19 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   function shouldPause({ settings, price, hold, summary }) {
     if (!settings.pause) return false;
-    if (hold?.status === 'due') return false; // the wait is over, let it through
-    if (hold?.status === 'waiting') return true;
+    if (hold?.status === 'due') return false; // the reminder has come, let it through
+    // One saved without a reminder has no date to wait for, so it pauses like anything else.
+    if (hold?.status === 'waiting' && hold.dueAt !== null) return true;
     if (price != null && price < settings.pauseMin) return false;
     return reachesLimit(summary, price, settings.pauseAt);
   }
 
+  // days: when to remind, or null for no reminder.
   function makeHold({ asin, title, price, symbol, origin, days }, now = Date.now()) {
     return {
       id: `${asin}_${now}`, asin, title, price: price ?? null, symbol, origin,
       url: `${origin}/dp/${asin}`,
-      addedAt: now, dueAt: now + days * DAY,
+      addedAt: now, dueAt: days === null ? null : now + days * DAY,
       status: 'waiting', // waiting | due | bought | skipped
       priceNow: null, checkedAt: null,
     };
@@ -629,7 +631,8 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     for (const h of skipped.values()) totals[h.symbol] = (totals[h.symbol] || 0) + (h.price || 0);
     return {
       due: by('due').sort((a, b) => a.dueAt - b.dueAt),
-      waiting: by('waiting').sort((a, b) => a.dueAt - b.dueAt),
+      // Items without a reminder come last, newest first.
+      waiting: by('waiting').sort((a, b) => (a.dueAt === null) - (b.dueAt === null) || (a.dueAt === null ? b.addedAt - a.addedAt : a.dueAt - b.dueAt)),
       skippedCount: skipped.size,
       skippedTotals: totals,
     };

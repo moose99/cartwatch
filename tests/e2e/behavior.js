@@ -338,8 +338,9 @@ const srv = https
   await S(200);
   console.log('     after: ' + (await a.innerText('.dlg')).replace(/\n+/g, ' | '));
   await a.screenshot({ path: OUT + '/r5.png' });
-  assert.equal(await a.innerText('.dhead h2'), 'Pure Maple Syrup, 32 oz added to Buy later for 2 weeks');
+  assert.equal(await a.innerText('.dhead h2'), 'Pure Maple Syrup, 32 oz added to Buy later');
   assert.doesNotMatch(await a.innerText('.dbody'), /open your cart/);
+  assert.match(await a.innerText('.dbody'), /CartWatch will remind you on \w+ \d+\./);
   await a.click('.skip');
   const hs = (await get('holds')).holds;
   assert.equal(hs.length, 1);
@@ -354,9 +355,12 @@ const srv = https
   assert.match(await a.innerText('.dlg'), /Cancel checkout[^]*Add an item to Buy later and decide then if you want to buy it/);
   await a.locator('.items input').nth(0).check();
   await a.locator('.items input').nth(1).check();
-  await a.click('.days button:nth-child(2)');
+  assert.match(await a.innerText('.dlg'), /When should we remind you\?/);
+  await a.click('.days .none');
   await S(200);
-  assert.equal(await a.innerText('.dhead h2'), '2 items added to Buy later for 1 week');
+  assert.doesNotMatch(await a.innerText('.dbody'), /remind/);
+  assert.deepEqual((await get('holds')).holds.map(h => h.dueAt), [null, null]);
+  assert.equal(await a.innerText('.dhead h2'), '2 items added to Buy later');
   assert.match(await a.innerText('.dbody'), /Acme Whey Protein[^]*Pure Maple Syrup[^]*These are still[^]*open your cart and click Amazon's "Save for later" under each one/);
   await a.screenshot({ path: OUT + '/r5b.png' });
   await a.click('.skip');

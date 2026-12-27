@@ -124,7 +124,10 @@ const srv = https
   await p.waitForTimeout(300);
   let h = await holds();
   assert.deepEqual([h.length, h[0].asin, h[0].title, h[0].price], [1, 'B0SOAP0001', 'Acme Laundry Soap, 96 Pack', 33]);
-  assert.match(await pauses('/cheap', '.buy'), /This is in Buy later until/);
+  assert.match(await pauses('/cheap', '.buy'), /This is in Buy later, with a reminder on/);
+  h = await holds();
+  await set({ holds: [{ ...h[0], dueAt: null }] });
+  await passes('/cheap', '.buy');
   await set({ holds: [] });
   console.log('ok holding from the panel keeps the right product, and held items pause at any price');
 

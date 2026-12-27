@@ -184,6 +184,15 @@ test('holds, totals and the calendar link', () => {
   assert.equal(L.markBought([h], 'https://www.amazon.com', ['B0ABCDEF12'])[0].status, 'bought');
 });
 
+test('an item saved without a reminder comes last and pauses only near the budget', () => {
+  const make = (asin, days, at) => L.makeHold({ asin, title: asin, price: 5, symbol: '$', origin: 'https://www.amazon.com', days }, at);
+  const none = make('none', null, 1000), newer = make('newer', null, 2000);
+  assert.deepEqual([none.dueAt, none.status], [null, 'waiting']);
+  assert.deepEqual(L.holdsSummary([none, make('late', 30, 1000), newer, make('soon', 2, 1000)]).waiting.map(h => h.asin), ['soon', 'late', 'newer', 'none']);
+  const settings = { ...L.DEFAULT_SETTINGS }, pause = (price, spent) => L.shouldPause({ settings, price, hold: none, summary: { spent, budget: 100, remaining: 100 - spent } });
+  assert.deepEqual([pause(5, 90), pause(20, 0), pause(20, 90)], [false, false, true]);
+});
+
 test('export escapes commas, quotes and formulas, and keeps to the range', () => {
   const ctx = { origin: 'https://www.amazon.com', subs: {} };
   const t = L.exportTable([

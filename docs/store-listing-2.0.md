@@ -17,8 +17,8 @@ Spending more on Amazon than you meant to? CartWatch shows what's left in your m
 STOP IMPULSE BUYS
 • See your budget on every Amazon page
 • When a larger purchase brings you close to your budget, or over it, Buy Now and Proceed to checkout pause first and show what it does to your month
-• Not sure? Add the item to Buy later for 2 days, 1 week, 2 weeks or 1 month
-• When the wait is over, CartWatch asks if you still want it and checks whether the price changed
+• Not sure? Add the item to Buy later, with a reminder in 2 days, 1 week, 2 weeks or 1 month, or none
+• On that date, CartWatch asks if you still want it and checks whether the price changed
 • See how much money you kept by not buying
 
 KNOW WHERE YOUR MONEY GOES
@@ -48,7 +48,7 @@ CartWatch is an independent project and is not affiliated with Amazon.
 ## Permission explanations (Privacy tab)
 
 - **alarms** (new): checks twice an hour whether an item in Buy later has reached the date the user picked.
-- **notifications** (new, optional): shows a notification when a Buy later wait ends. Only requested if the user turns on "Show a notification when a Buy later wait ends" in Settings.
+- **notifications** (new, optional): shows a notification for Buy later reminders. Only requested if the user turns on "Show a notification for Buy later reminders" in Settings.
 - **Amazon site access** (same sites as before, now used on more pages): shows the budget strip, pauses purchase buttons, reads order history and gift card balance activity (when the user asks, and by itself at most twice a day unless turned off in Settings), reads the Your Returns page (only when the user clicks "Update returns"), reads one order's page for its item prices (only when the user opens an order with several items), and checks the price of items in Buy later.
 
 ## Before publishing

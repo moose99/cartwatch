@@ -96,6 +96,9 @@ const srv = https
   await p.waitForTimeout(300);
   if (await p.locator('.dlg').count()) throw Error('paused without a budget');
   await p.click('.prod .hold');
+  const box = await p.innerText('.dlg');
+  if (!/When should we remind you\?[^]*It goes in your Buy later list either way[^]*2 days[^]*1 month[^]*No reminder[^]*Never mind/.test(box)) throw Error(box);
+  await p.screenshot({ path: OUT + '/remind.png' });
   await p.click('.days button >> nth=2');
   await set({ budget: 1000, stripMin: false });
   await p.waitForTimeout(300);

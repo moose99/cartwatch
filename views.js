@@ -82,8 +82,11 @@ globalThis.CartWatchViews = (() => {
     });
   }
 
+  let reminding = null; // the item whose reminder is being set
+
   function holdRow(h) {
     const due = h.status === 'due';
+    const remind = days => { reminding = null; patchHold(h.id, { status: 'waiting', dueAt: Date.now() + days * L.DAY }); };
     // The last action has no words, so everything fits on one line. Its name shows when pointing at it.
     const short = (label, link) => { link.title = label; link.setAttribute('aria-label', label); return link; };
     return el('li', { class: 'hold' + (due ? ' hold-due' : '') },
@@ -91,15 +94,18 @@ globalThis.CartWatchViews = (() => {
         categoryTile(h.title),
         el('div', { class: 'item-text' },
           el('span', { class: 'item-name', title: h.title }, h.title),
-          el('span', { class: 'item-note' }, due ? `Your wait ended ${tsDate(h.dueAt)}. Still want it?` : `${tsDate(h.dueAt)}, decide ${L.untilText(h.dueAt)}`),
+          el('span', { class: 'item-note' }, due ? `Reminder from ${tsDate(h.dueAt)}. Still want it?` : h.dueAt === null ? 'No reminder' : `Reminder ${tsDate(h.dueAt)}, ${L.untilText(h.dueAt)}`),
           priceLine(h)),
         h.price !== null && el('span', { class: 'amount' }, L.fmtMoney(h.symbol, h.price))),
       el('div', { class: 'hold-links' },
-        btn("Don't buy it", () => patchHold(h.id, { status: 'skipped' }), 'btn-main btn-xs'),
+        btn('Remove', () => patchHold(h.id, { status: 'skipped' }), 'btn-main btn-xs'),
         extLink(h.url, 'open', 'Open on Amazon'),
         act('tag', checking.has(h.id) ? 'Checking...' : 'Check price', () => checkPrice(h), checking.has(h.id)),
-        due ? short('Wait 1 more week', act('clock', '', () => patchHold(h.id, { status: 'waiting', dueAt: Date.now() + 7 * L.DAY })))
-            : short('Add to calendar', extLink(L.calendarUrl(h), 'calendar', ''))));
+        due ? short('Remind me in 1 more week', act('clock', '', () => remind(7)))
+          : h.dueAt === null ? short('Set a reminder', act('clock', '', () => { reminding = reminding === h.id ? null : h.id; render('holds'); }))
+          : short('Add to calendar', extLink(L.calendarUrl(h), 'calendar', ''))),
+      reminding === h.id && h.dueAt === null && el('div', { class: 'hold-links remind' }, el('span', { class: 'item-note' }, 'When?'),
+        ...[[2, '2 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']].map(([n, label]) => btn(label, () => remind(n), 'btn-line btn-xs'))));
   }
 
   const sumText = totals => Object.entries(totals).map(([sym, n]) => L.fmtMoney(sym, n)).join(' + ');

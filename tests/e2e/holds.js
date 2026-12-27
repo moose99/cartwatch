@@ -58,7 +58,7 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   assert.equal(await p.innerText('#holds-count'), "2 items are in Buy later and haven't been purchased yet.");
   assert(await p.isHidden('#scan-btn'));
   await p.screenshot({ path: OUT + '/holds-before.png' });
-  await p.locator('.hold', { hasText: 'one' }).getByText("Don't buy it").click();
+  await p.locator('.hold', { hasText: 'one' }).getByText('Remove').click();
   await p.waitForTimeout(300);
   const left = (await sw.evaluate(() => chrome.storage.local.get('holds'))).holds;
   assert.deepEqual(
@@ -71,7 +71,7 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   await p.screenshot({ path: OUT + '/holds-after.png' });
   await sw.evaluate(h => chrome.storage.local.set({ holds: h }), [{ ...h('three', null), status: 'skipped' }, h('two', 7)]);
   await p.waitForFunction(() => document.querySelector('#holds-summary').textContent === 'You decided not to buy 1 item.');
-  console.log("ok Don't buy it takes it off the list and adds up the money kept");
+  console.log("ok Remove takes it off the list and adds up the money kept");
   await p.click('[data-tab=prices]');
   await p.waitForTimeout(200);
   assert(await p.locator('#prices-people-btn').isHidden());
@@ -105,6 +105,24 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   assert.equal(await notify.isChecked(), true);
   await flip(true, false);
   console.log('ok the notification switch turns on, off, and back to off when Chrome is told no');
+  // Saved without a reminder: never comes due, and a reminder can be set later.
+  await p.keyboard.press('Escape');
+  const { priceNow, ...one } = left[0];
+  await sw.evaluate(async h => { await chrome.storage.local.set({ holds: h }); await checkHolds(); }, [{ ...h('none', 9), dueAt: null }, { ...one, id: 'dated', title: 'dated', status: 'waiting', priceNow: null }]);
+  await p.click('[data-tab=holds]');
+  await p.waitForFunction(() => document.querySelectorAll('#holds-list .hold').length === 2);
+  const row = p.locator('.hold', { hasText: 'No reminder' });
+  assert.deepEqual(await p.locator('.hold .item-name').allInnerTexts(), ['dated', 'none']);
+  assert.equal(await p.locator('.hold-due').count(), 0);
+  assert.equal(await row.locator('[title="Add to calendar"]').count(), 0);
+  await row.locator('[title="Set a reminder"]').click();
+  await p.setViewportSize({ width: 389, height: 560 });
+  await p.waitForSelector('.remind');
+  await p.screenshot({ path: OUT + '/holds-remind.png' });
+  await p.locator('.remind').getByText('2 weeks').click();
+  await p.waitForFunction(() => /Reminder \w+ \d+, in 2 weeks/.test(document.querySelector('#holds-list').innerText));
+  assert.equal(await p.locator('.remind').count(), 0);
+  console.log('ok an item without a reminder stays, comes last, and can get one later');
   // After notifications are turned off, Chrome keeps the API but refuses every call.
   const ended = await sw.evaluate(async () => {
     checkHoldPrice = async () => null;
