@@ -12,6 +12,7 @@ Chrome MV3 extension that tracks Amazon spending against a monthly budget and pa
 - `page.js` - Injected into Amazon pages; budget strip and the pause at Buy Now and checkout when a purchase gets close to the budget
 - `content.js` - Injected into order-list pages; scrapes order cards and sends data to background
 - `balance.js` - Injected into the gift card balance page; reads which orders and refunds used the balance
+- `order.js` - Injected into an order's own page; reads the price of each item when that order is opened in the window
 - `returns.js` - Injected into the Your Returns page; reads each refund's amount and where it went
 - `popup.js` / `popup.html` / `popup.css` - UI: budget progress bar, order list, recipient and payment filters, trends
 - `check.js` / `check-window.js` - "Check Amazon pages" in the More menu of a local copy: opens real Amazon pages and reports whether CartWatch can still read them

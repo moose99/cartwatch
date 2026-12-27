@@ -366,6 +366,15 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // Whether a name has every word of a search in it, in any order. An empty search fits all.
   const nameMatches = (name, query) => nameKey(query).split(' ').every(w => nameKey(name || '').includes(w));
 
+  // Finds the price of each of an order's items, given what its own page listed. Gives null
+  // where there is no sure match. The order list may cut a long name short.
+  function matchItemPrices(names, items) {
+    const left = [...(items || [])], bare = n => nameKey(n).replace(/\s*(?:\.{3}|…)$/, '');
+    const take = test => { const i = left.findIndex(test); return i < 0 ? null : left.splice(i, 1)[0]; };
+    const exact = names.map(n => take(i => nameKey(i.name) === nameKey(n)));
+    return names.map((n, k) => exact[k] || (bare(n).length >= 20 ? take(i => bare(i.name).startsWith(bare(n)) || bare(n).startsWith(bare(i.name)) && bare(i.name).length >= 20) : null));
+  }
+
   // Finds products bought more than once and how their price moved. Order history
   // only shows order totals, so only single-product orders can be compared.
   function repeatItems(orders, subs = {}) {
@@ -720,7 +729,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, withoutDoubles, refreshStartMonth, isReturnPending, returnsSummary,
     parseReturn, returnAmount, mergeReturns, applyReturns,
-    asinFromUrl, nameMatches, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
+    asinFromUrl, nameMatches, matchItemPrices, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     isBuyNowLabel, reachesLimit, shouldPause, shortTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, isReload, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };

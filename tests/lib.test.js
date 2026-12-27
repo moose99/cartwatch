@@ -443,3 +443,12 @@ test('refunds that drop off the returns page are kept', () => {
   const all = L.mergeReturns([r('a'), r('b'), r('c', 'waiting')], [r('b'), r('d')]);
   assert.deepEqual(all.map(i => [i.itemId, !!i.old]), [['b', false], ['d', false], ['a', true]]);
 });
+
+test('item prices are matched to the names in an order, and never guessed', () => {
+  const i = (name, price, count = 1) => ({ name, price, count });
+  const match = (names, items) => L.matchItemPrices(names, items).map(x => x && x.price);
+  assert.deepEqual(match(['Acme Lamp', 'Acme Tea'], [i('Acme Tea', 5), i('acme  lamp', 9)]), [9, 5]);
+  assert.deepEqual(match(['Acme Tea', 'Acme Tea'], [i('Acme Tea', 5), i('Acme Tea', 6)]), [5, 6]);
+  assert.deepEqual(match(['Acme Protein Bars, Caramel, 12...', 'Acme Mug'], [i('Acme Protein Bars, Caramel, 12 Count', 20), i('Acme Mug, Blue', 7)]), [20, null]);
+  assert.deepEqual(match(['Acme Lamp'], undefined), [null]);
+});

@@ -129,7 +129,12 @@ a.item:hover { background: var(--panel); }
 .expand-btn .icon { stroke-width: 2.6; }
 .expand-btn[aria-expanded=true] .icon { transform: rotate(180deg); }
 .sub-items { margin: 0 16px 6px 62px; padding: 2px 0 2px 12px; border-left: 2px solid var(--line); color: var(--muted); }
-.sub-items li { padding: 3px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-items li { display: flex; gap: 12px; padding: 3px 0; }
+.sub-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-price { font-variant-numeric: tabular-nums; }
+.sub-items .sub-note { display: block; font-size: 12px; }
+.link-btn { font-size: inherit; font-weight: 500; color: var(--link); }
+.link-btn:hover { text-decoration: underline; }
 .tile { width: 34px; height: 34px; flex-shrink: 0; display: grid; place-items: center; border-radius: 9px; }
 .tone-purple { background: #EAE6F6; color: #4B3F85; }
 .tone-blue { background: #DCE8F6; color: #24528A; }

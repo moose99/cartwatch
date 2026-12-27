@@ -22,6 +22,8 @@
   let scanning = null;                // while a scan runs: { from, to }, the months it reads
   let lastAlertedAt = 0; // errorAt timestamp of the last alert we showed
   const expandedOrders = new Set();
+  let itemPrices = {}; // what each opened order's own page said, by site and order number
+  const pricing = new Map(); // orders whose item prices are being looked up ('busy') or could not be ('failed', 'signIn')
   const closedOrders = new Set(); // opened by a search, then closed by the user
 
   let activeTab = 'orders';  // 'orders' | 'trends' | 'holds' | 'returns' | 'prices'
@@ -136,7 +138,8 @@
     });
   });
 
-  chrome.storage.local.get({ orders: {}, budget: 0, budgetAsked: false, lastScan: 0, scanStatus: null, amazonOrigin: null, completedMonths: {} }, data => {
+  chrome.storage.local.get({ orders: {}, budget: 0, budgetAsked: false, lastScan: 0, scanStatus: null, amazonOrigin: null, completedMonths: {}, itemPrices: {} }, data => {
+    itemPrices = data.itemPrices;
     storedOrders = data.orders || {};
     completedMonths = data.completedMonths;
     if (L.ORIGINS[data.amazonOrigin]) setSite(data.amazonOrigin);
@@ -175,6 +178,7 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.orders) storedOrders = changes.orders.newValue || {};
+    if (changes.itemPrices) itemPrices = changes.itemPrices.newValue || {};
     if (changes.budget) budget = changes.budget.newValue || 0;
     if (changes.completedMonths) completedMonths = changes.completedMonths.newValue || {};
     if (L.ORIGINS[changes.amazonOrigin?.newValue]) setSite(changes.amazonOrigin.newValue);
@@ -315,13 +319,18 @@
     const open = expandedOrders.has(key) || inside;
     const notes = [];
     if (showDate) notes.push(el('span', { class: 'item-note' }, formatDay(o.date)));
+    const saved = names.length > 1 && o.id ? itemPrices[L.monthKey(site, o.id)] : null;
+    const prices = open && saved ? L.matchItemPrices(names, saved) : [];
+    const priceText = i => (i.count > 1 ? `${i.count} × ${fmt(i.price)}` : fmt(i.price));
+    // The amount beside the first item is the whole order's, so its own price goes under its name.
+    if (prices[0]) notes.push(el('span', { class: 'item-note' }, `This item: ${priceText(prices[0])}`));
     const state = orderState(o);
     if (state) notes.push(el('span', { class: `item-note ${state.tone}`, title: state.title }, state.text));
     if (share) notes.push(el('span', { class: 'item-note bad' }, `${share}% of this month's spending`));
 
     const expand = names.length > 1 && el('button', {
       class: 'expand-btn', 'aria-expanded': String(open), 'aria-label': `${open ? 'Hide' : 'Show'} the other items in this order`,
-      onclick: () => { if (open) { expandedOrders.delete(key); closedOrders.add(key); } else expandedOrders.add(key); render(); },
+      onclick: () => { if (open) { expandedOrders.delete(key); closedOrders.add(key); render(); } else { expandedOrders.add(key); lookUpPrices(o); render(); } },
     }, `+${names.length - 1}`, icon('down', 12));
 
     const row = el('div', { class: 'item' + (share ? ' item-big' : '') },
@@ -330,8 +339,30 @@
       expand,
       el('span', { class: 'amount' + (o.cancelled || isFullRefund(o) ? ' void' : '') }, fmt(o.amount)));
     return open && names.length > 1
-      ? [row, el('ul', { class: 'sub-items' }, ...names.slice(1).map(n => el('li', { title: n }, n)))]
+      ? [row, el('ul', { class: 'sub-items' }, ...names.slice(1).map((n, i) => el('li', { title: n }, el('span', { class: 'sub-name' }, n), prices[i + 1] && el('span', { class: 'sub-price' }, priceText(prices[i + 1])))),
+        o.id && el('li', { class: 'sub-note' }, ...pricesNote(o, prices)))]
       : [row];
+  }
+
+  // What to say under an opened order: how the prices are doing, or what they leave out.
+  function pricesNote(o, prices) {
+    if (prices.some(Boolean)) return ['Item prices are before tax, shipping and discounts.'];
+    const state = pricing.get(L.monthKey(site, o.id));
+    if (state === 'busy') return ['Looking up item prices...'];
+    const again = el('button', { class: 'link-btn', onclick: () => { lookUpPrices(o, true); render(); } }, state ? 'Try again' : 'Look up item prices');
+    return state ? [state === 'signIn' ? 'Sign in to Amazon to see item prices. ' : "Couldn't find item prices for this order. ", again] : [again];
+  }
+
+  // Asks for the order's own Amazon page to be read, unless that was done before.
+  function lookUpPrices(o, again) {
+    const key = o.id && L.monthKey(site, o.id);
+    if (!key || (itemPrices[key] && !again) || pricing.get(key) === 'busy' || (pricing.has(key) && !again)) return;
+    pricing.set(key, 'busy');
+    chrome.runtime.sendMessage({ type: 'readItemPrices', origin: site, id: o.id }, res => {
+      void chrome.runtime.lastError;
+      if (res?.ok) pricing.delete(key); else pricing.set(key, res?.signIn ? 'signIn' : 'failed');
+      if (activeTab === 'orders') render();
+    });
   }
 
   function isFullRefund(o) {
@@ -507,6 +538,7 @@
       budget = 0;
       excludedPeople.clear();
       excludedPayments.clear();
+      pricing.clear();
       $('settings-overlay').style.display = 'none';
       renderScanProgress(null, 0);
       renderActiveTab();

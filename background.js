@@ -194,6 +194,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     checkHoldPrice(msg.id).then(priceNow => sendResponse({ priceNow }), () => sendResponse({ priceNow: null }));
     return true;
   }
+  if (msg.type === 'orderScraped') orderPage?.read(sender.tab?.id, msg.items);
+  if (msg.type === 'readItemPrices') {
+    readItemPrices(msg.origin, msg.id).then(sendResponse, e => { console.error(e); sendResponse({ ok: false }); });
+    return true;
+  }
   if (msg.type === 'openGame') {
     openGameWindow().catch(console.error);
   }
@@ -848,6 +853,46 @@ async function closeBoughtHolds(origin) {
   const { holds, orders } = await chrome.storage.local.get({ holds: [], orders: {} });
   const asins = L.heldAsinsOrdered(holds, orders, origin);
   if (asins.length) await chrome.storage.local.set({ holds: L.markBought(holds, origin, asins) });
+}
+
+// --- Item prices ---
+
+// The order list has only totals, so the price of each item comes from the order's own
+// page. It is opened when someone opens that order in the CartWatch window, one at a time,
+// and what it said is saved. Kept apart from the orders, which a scan writes in full.
+let orderPage = null;
+let orderQueue = Promise.resolve();
+
+function readItemPrices(origin, id) {
+  if (!L.ORIGINS[origin] || !id) return Promise.resolve({ ok: false });
+  const result = orderQueue.then(() => openOrderPage(origin, id));
+  orderQueue = result.catch(() => {});
+  return result;
+}
+
+async function openOrderPage(origin, id) {
+  const tab = await chrome.tabs.create({ url: L.orderUrl(origin, id), active: false });
+  let onUpdated, onRemoved, timer;
+  const answer = await new Promise(resolve => {
+    orderPage = { read: (tabId, items) => { if (tabId === tab.id) resolve({ items }); } };
+    onUpdated = (tabId, change) => { if (tabId === tab.id && /\/(ap|gp\/sign-in)\//i.test(change.url || '')) resolve({ signIn: true }); };
+    onRemoved = tabId => { if (tabId === tab.id) resolve({}); };
+    timer = setTimeout(() => resolve({}), 25000);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved.addListener(onRemoved);
+  });
+  orderPage = null;
+  clearTimeout(timer);
+  chrome.tabs.onUpdated.removeListener(onUpdated);
+  chrome.tabs.onRemoved.removeListener(onRemoved);
+  await chrome.tabs.remove(tab.id).catch(() => {});
+  const items = (answer.items || []).filter(i => i.price !== null);
+  if (!items.length) return { ok: false, signIn: !!answer.signIn };
+  const { itemPrices, orders } = await chrome.storage.local.get({ itemPrices: {}, orders: {} });
+  // The data may have been cleared while the page was loading.
+  if (!Object.values(orders).some(o => o.id === id)) return { ok: false };
+  await chrome.storage.local.set({ itemPrices: { ...itemPrices, [L.monthKey(origin, id)]: items } });
+  return { ok: true };
 }
 
 // --- Background refresh ---
