@@ -22,6 +22,7 @@
   let scanning = null;                // while a scan runs: { from, to }, the months it reads
   let lastAlertedAt = 0; // errorAt timestamp of the last alert we showed
   const expandedOrders = new Set();
+  const closedOrders = new Set(); // opened by a search, then closed by the user
 
   let activeTab = 'orders';  // 'orders' | 'trends' | 'holds' | 'returns' | 'prices'
   let trendsRange = 3;       // number of completed months to show
@@ -62,6 +63,7 @@
   $('prev-month').addEventListener('click', () => { viewMonth = L.offsetMonth(viewMonth, -1); render(); });
   $('next-month').addEventListener('click', () => { viewMonth = L.offsetMonth(viewMonth, +1); render(); });
   $('hide-cancelled').addEventListener('change', e => { hideCancelled = e.target.checked; render(); });
+  $('orders-search').addEventListener('input', () => { closedOrders.clear(); $('orders-list').scrollTop = 0; render(); });
   $('hide-refunded').addEventListener('change', e => { hideRefunded = e.target.checked; render(); });
   $('orders-sort').addEventListener('change', render);
 
@@ -197,6 +199,7 @@
 
     renderBudgetHead(spent, isCurrent, filtered);
     renderFilters(monthOrders, shown, people, payments);
+    $('orders-search').parentElement.hidden = !monthOrders.length;
     renderOrdersList(shown, spent);
     // A month without orders is only empty if it was read. A past month has to have been
     // read after it ended.
@@ -275,34 +278,41 @@
     const savedScroll = list.scrollTop;
     const [by, dir] = $('orders-sort').value.split('-');
     const sign = dir === 'desc' ? -1 : 1;
-    const name = o => o.productNames?.[0] || o.productName || 'Unknown order';
+    const name = o => orderNames(o)[0];
     shown.sort((a, b) => (by === 'name' ? name(a).localeCompare(name(b), undefined, { sensitivity: 'base', numeric: true }) || b.date.localeCompare(a.date)
       : sign * (by === 'amount' ? a.amount - b.amount : a.date.localeCompare(b.date))));
 
-    if (!shown.length) {
-      list.replaceChildren(el('p', { class: 'empty' }, hideCancelled || hideRefunded || excludedPeople.size || excludedPayments.size
+    // A search only narrows the list. What was spent stays the whole month's.
+    const query = $('orders-search').value.trim();
+    const found = shown.filter(o => orderNames(o).some(n => L.nameMatches(n, query)));
+    if (!found.length) {
+      list.replaceChildren(el('p', { class: 'empty' }, query && shown.length ? `Nothing in ${formatMonthLabel(viewMonth)} matches "${query}".` : hideCancelled || hideRefunded || excludedPeople.size || excludedPayments.size
         ? 'No orders match these filters.' : 'No orders found for this month.'));
       return;
     }
     const nodes = [];
     let day = null;
-    for (const o of shown) {
+    for (const o of found) {
       if (by === 'date' && o.date !== day) {
         day = o.date;
         nodes.push(el('h2', { class: 'day' }, formatDay(o.date)));
       }
       // An order that is a fifth or more of the month is worth pointing out.
       const share = shown.length > 4 && spent > 0 ? L.netAmount(o) / spent : 0;
-      nodes.push(...orderRow(o, by !== 'date', share >= 0.2 ? Math.round(share * 100) : 0));
+      nodes.push(...orderRow(o, by !== 'date', share >= 0.2 ? Math.round(share * 100) : 0, query));
     }
     list.replaceChildren(...nodes);
     list.scrollTop = savedScroll;
   }
 
-  function orderRow(o, showDate, share) {
+  const orderNames = o => (o.productNames?.length ? o.productNames : [o.productName || 'Unknown order']);
+
+  function orderRow(o, showDate, share, query) {
     const key = o.id || `${o.date}_${o.amount}`;
-    const names = o.productNames?.length ? o.productNames : [o.productName || 'Unknown order'];
-    const open = expandedOrders.has(key);
+    const names = orderNames(o);
+    // Opens by itself when what was searched for is one of the other items.
+    const inside = query && !L.nameMatches(names[0], query) && !closedOrders.has(key);
+    const open = expandedOrders.has(key) || inside;
     const notes = [];
     if (showDate) notes.push(el('span', { class: 'item-note' }, formatDay(o.date)));
     const state = orderState(o);
@@ -311,7 +321,7 @@
 
     const expand = names.length > 1 && el('button', {
       class: 'expand-btn', 'aria-expanded': String(open), 'aria-label': `${open ? 'Hide' : 'Show'} the other items in this order`,
-      onclick: () => { if (open) expandedOrders.delete(key); else expandedOrders.add(key); render(); },
+      onclick: () => { if (open) { expandedOrders.delete(key); closedOrders.add(key); } else expandedOrders.add(key); render(); },
     }, `+${names.length - 1}`, icon('down', 12));
 
     const row = el('div', { class: 'item' + (share ? ' item-big' : '') },
@@ -482,7 +492,7 @@
   }
 
   function clearData() {
-    showConfirm('Clear all your orders, holds, settings and budget? This cannot be undone.', 'Clear everything', doClearData);
+    showConfirm('Clear all your orders, Buy later items, settings and budget? This cannot be undone.', 'Clear everything', doClearData);
   }
 
   function doClearData() {

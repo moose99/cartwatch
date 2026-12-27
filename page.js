@@ -427,14 +427,14 @@
     if (hold) {
       wrap.append(el('div', {}, hold.status === 'due'
         ? 'Your wait is over. Still want it?'
-        : `On hold until ${prettyDate(L.ymd(new Date(hold.dueAt)))}.`));
+        : `In Buy later until ${prettyDate(L.ymd(new Date(hold.dueAt)))}.`));
       if (hold.price !== null && p.price !== null && p.price !== hold.price) {
         const down = p.price < hold.price;
         wrap.append(el('div', { class: down ? 'down' : 'up' },
-          `Price is ${down ? 'down' : 'up'} ${money(p.price - hold.price)} since you held it.`));
+          `Price is ${down ? 'down' : 'up'} ${money(p.price - hold.price)} since you added it.`));
       }
     } else {
-      wrap.append(el('button', { class: 'main hold', onclick: () => openDialog({ kind: 'hold', product: p }) }, 'Hold this for later'));
+      wrap.append(el('button', { class: 'main hold', onclick: () => openDialog({ kind: 'hold', product: p }) }, 'Add to Buy later'));
     }
     return wrap;
   }
@@ -490,10 +490,10 @@
     const month = new Date().toLocaleDateString(L.LOCALE, { month: 'long' });
     const head = el('div', { class: 'dhead' },
       el('div', { class: 'brand' }, logo(24), 'CartWatch', el('span', {}, 'Your budget extension')),
-      el('h2', {}, kind === 'hold' ? 'How long do you want to wait?' : kind === 'cart' ? 'Ready to check out?' : 'Do you need this now?'),
+      el('h2', {}, kind === 'hold' ? 'Add this to Buy later' : kind === 'cart' ? 'Ready to check out?' : 'Do you need this now?'),
       product && el('p', { class: 'name' }, product.title));
     const body = el('div', { class: 'dbody' });
-    const dlg = el('div', { class: 'dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': kind === 'hold' ? 'Hold for later' : 'CartWatch purchase pause' }, head, body);
+    const dlg = el('div', { class: 'dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': kind === 'hold' ? 'Add to Buy later' : 'CartWatch purchase pause' }, head, body);
 
     if (kind !== 'hold' && s) {
       head.append(...pauseBar(s, amount, kind));
@@ -507,15 +507,15 @@
 
     const last = product && L.lastPurchase(state.orders, product.asin);
     const bought = last && ['You already bought this on ', el('strong', {}, prettyDate(last.date)), '.'];
-    if (hold) body.append(el('p', { class: 'note' }, `You put this on hold until ${prettyDate(L.ymd(new Date(hold.dueAt)))}.`));
+    if (hold) body.append(el('p', { class: 'note' }, `This is in Buy later until ${prettyDate(L.ymd(new Date(hold.dueAt)))}.`));
     else if (kind === 'hold') body.append(el('p', { class: 'note' }, ...(bought || []), `${bought ? ' ' : ''}When the wait is over, CartWatch will ask if you still want it.`));
     else if (bought) body.append(el('p', { class: 'note' }, ...bought));
 
     const waiting = kind === 'cart' ? waitingIn(items) : [];
     if (waiting.length) {
       body.append(el('p', { class: 'note' }, waiting.length === 1
-        ? `This cart has an item on hold until ${prettyDate(L.ymd(new Date(waiting[0].dueAt)))}: ${waiting[0].title}`
-        : `This cart has ${waiting.length} items you put on hold.`));
+        ? `This cart has an item in Buy later until ${prettyDate(L.ymd(new Date(waiting[0].dueAt)))}: ${waiting[0].title}`
+        : `This cart has ${waiting.length} items in Buy later.`));
     }
 
     let focusTarget;
@@ -526,12 +526,12 @@
     }
 
     if (product && !hold) {
-      if (kind !== 'hold') body.append(el('div', { class: 'lbl' }, 'Or hold it and decide later'));
+      body.append(el('div', { class: 'lbl' }, kind === 'hold' ? 'How long do you want to wait?' : 'Or add this to Buy later'));
       const days = dayButtons(n => { addHolds([product], n); closeDialog(); });
       body.append(days);
       focusTarget ||= days.querySelector('button');
     }
-    if (kind === 'buy' && !product) body.append(el('p', { class: 'note' }, 'To hold it instead, open the item\'s own Amazon page and click "Hold this for later" in the CartWatch box.'));
+    if (kind === 'buy' && !product) body.append(el('p', { class: 'note' }, 'To buy it later instead, open the item\'s own Amazon page and click "Add to Buy later" in the CartWatch box.'));
     if (kind === 'cart') body.append(...cartHoldSection(items, head, body));
 
     if (kind === 'hold') {
@@ -584,7 +584,7 @@
   // The four waiting times, each with the date it ends.
   function dayButtons(onPick) {
     // A hold that cannot be saved must not look as if it was, so don't offer one.
-    const refresh = () => el('p', { class: 'note', role: 'alert' }, 'CartWatch was just updated. Refresh this page to put items on hold.');
+    const refresh = () => el('p', { class: 'note', role: 'alert' }, 'CartWatch was just updated. Refresh this page to use Buy later.');
     if (!connected()) return refresh();
     const days = el('div', { class: 'days' }, ...HOLD_CHOICES.map(([n, label]) => el('button', { onclick: () => pick(n, label) }, label,
       el('span', {}, new Date(Date.now() + n * L.DAY).toLocaleDateString(L.LOCALE, { weekday: 'short', month: 'short', day: 'numeric' })))));
@@ -605,9 +605,9 @@
   // afterwards it explains how to keep the held items out of this order.
   function cartHoldSection(items, head, body) {
     const free = items.filter(i => !L.activeHold(state.holds, i.asin));
-    const label = el('div', { class: 'lbl' }, 'Put an item on hold and decide later if you want to buy it');
+    const label = el('div', { class: 'lbl' }, 'Add an item to Buy later and decide then if you want to buy it');
     if (!free.length) {
-      return items.length ? [] : [label, el('p', { class: 'note' }, 'Open the item\'s Amazon page and click "Hold this for later" in the CartWatch box.')];
+      return items.length ? [] : [label, el('p', { class: 'note' }, 'Open the item\'s Amazon page and click "Add to Buy later" in the CartWatch box.')];
     }
     const boxes = free.map(i => el('input', { type: 'checkbox', checked: free.length === 1 }));
     const days = dayButtons((n, text) => {
@@ -617,10 +617,10 @@
       const here = onCartPage(), it = one ? 'it' : 'them';
       const done = el('button', { class: 'main skip', onclick: () => { closeDialog(); if (!here) location.assign(origin + CART_PATH); } },
         here ? 'Back to my cart' : 'Open my cart');
-      head.replaceChildren(head.firstChild, el('h2', { class: one ? 'long' : '' }, `${one ? L.shortTitle(chosen[0].title) : `${chosen.length} items`} on hold for ${text}`));
+      head.replaceChildren(head.firstChild, el('h2', { class: one ? 'long' : '' }, `${one ? L.shortTitle(chosen[0].title) : `${chosen.length} items`} added to Buy later for ${text}`));
       body.replaceChildren(...[
         !one && el('ul', { class: 'held' }, ...chosen.map(c => el('li', { title: c.title }, L.shortTitle(c.title)))),
-        el('p', { class: 'note' }, `${one ? 'This is' : 'These are'} still in your Amazon cart, so you'd buy ${it} if you check out now. To leave ${it} out, ${here ? '' : 'open your cart and '}click "Save for later" under ${one ? 'it' : 'each one'}. CartWatch will ask you again when the time is up.`),
+        el('p', { class: 'note' }, `${one ? 'This is' : 'These are'} still in your Amazon cart, so you'd buy ${it} if you check out now. To leave ${it} out, ${here ? '' : 'open your cart and '}click Amazon's "Save for later" under ${one ? 'it' : 'each one'}. CartWatch will ask you again when the time is up.`),
         done].filter(Boolean));
       done.focus();
     });

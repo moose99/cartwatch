@@ -55,7 +55,7 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   console.log('ok review link', link);
   await p.click('[data-tab=holds]');
   assert(await p.isHidden('#holds-summary'));
-  assert.equal(await p.innerText('#holds-count'), "2 items are on hold and haven't been purchased yet.");
+  assert.equal(await p.innerText('#holds-count'), "2 items are in Buy later and haven't been purchased yet.");
   assert(await p.isHidden('#scan-btn'));
   await p.screenshot({ path: OUT + '/holds-before.png' });
   await p.locator('.hold', { hasText: 'one' }).getByText("Don't buy it").click();
@@ -66,7 +66,7 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
     [['one', 'skipped'], ['two', 'waiting']],
   );
   assert.equal(await p.locator('.hold').count(), 1);
-  assert.equal(await p.innerText('#holds-headline'), '$7.00 on hold');
+  assert.equal(await p.innerText('#holds-headline'), '$7.00 to buy later');
   assert.equal(await p.innerText('#holds-summary'), 'You kept $5.00 by not buying 1 item.');
   await p.screenshot({ path: OUT + '/holds-after.png' });
   await sw.evaluate(h => chrome.storage.local.set({ holds: h }), [{ ...h('three', null), status: 'skipped' }, h('two', 7)]);

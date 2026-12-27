@@ -35,7 +35,12 @@ globalThis.CartWatchViews = (() => {
     return new Date(y, m - 1, d).toLocaleDateString(L.LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
   };
   const tsDate = ts => shortDate(L.ymd(new Date(ts)));
-  const orderName = o => (o.productNames?.length > 1 ? `${o.productNames[0]} +${o.productNames.length - 1} more` : o.productName || 'Unknown order');
+  // The name an order goes by. While searching, that is the item that was found.
+  const orderName = (o, query = '') => {
+    const found = query && o.productNames?.find(n => L.nameMatches(n, query));
+    if (found && found !== o.productNames[0]) return o.productNames.length > 1 ? `${found} +${o.productNames.length - 1} more` : found;
+    return (o.productNames?.length > 1 ? `${o.productNames[0]} +${o.productNames.length - 1} more` : o.productName || 'Unknown order');
+  };
 
   // Fills a tab's "Everyone" chip and returns only the orders of the people still ticked.
   function filterByPerson(tab, orders, excluded, onChange) {
@@ -58,7 +63,7 @@ globalThis.CartWatchViews = (() => {
 
   // What the last price check found. Nothing to say until there has been one.
   function priceLine(h) {
-    if (h.price === null) return el('div', { class: 'item-note' }, 'No price was shown when you held this.');
+    if (h.price === null) return el('div', { class: 'item-note' }, 'No price was shown when you added this.');
     if (!h.checkedAt) return null;
     if (h.priceNow === null) return el('div', { class: 'item-note' }, "Couldn't read the price today.");
     if (h.priceNow === h.price) return el('div', { class: 'item-note' }, `Same price on ${tsDate(h.checkedAt)}.`);
@@ -107,16 +112,18 @@ globalThis.CartWatchViews = (() => {
     for (const h of active) if (h.price !== null) held[h.symbol] = (held[h.symbol] || 0) + h.price;
 
     const n = active.length;
-    $('holds-headline').textContent = !n ? 'Nothing on hold' : Object.keys(held).length ? `${sumText(held)} on hold` : `${n} on hold`;
-    $('holds-count').textContent = !n ? 'On an Amazon product page, click "Hold this for later".'
+    $('holds-headline').textContent = !n ? 'Nothing to buy later' : Object.keys(held).length ? `${sumText(held)} to buy later` : `${n} to buy later`;
+    $('holds-count').textContent = !n ? 'On an Amazon product page, click "Add to Buy later".'
       : s.due.length ? `${s.due.length === 1 ? '1 item is' : `${s.due.length} items are`} ready for a decision.`
-      : n === 1 ? "1 item is on hold and hasn't been purchased yet." : `${n} items are on hold and haven't been purchased yet.`;
+      : n === 1 ? "1 item is in Buy later and hasn't been purchased yet." : `${n} items are in Buy later and haven't been purchased yet.`;
     // An item held without a price can't add to the money kept.
     const kept = Object.fromEntries(Object.entries(s.skippedTotals).filter(([, sum]) => sum > 0));
     const items = `${s.skippedCount} ${s.skippedCount === 1 ? 'item' : 'items'}`;
     $('holds-summary').hidden = !s.skippedCount;
     $('holds-summary').textContent = Object.keys(kept).length ? `You kept ${sumText(kept)} by not buying ${items}.` : `You decided not to buy ${items}.`;
-    $('holds-list').replaceChildren(...active.map(holdRow));
+    const query = $('holds-search').value.trim(), found = active.filter(h => L.nameMatches(h.title, query));
+    $('holds-search').parentElement.hidden = !n;
+    $('holds-list').replaceChildren(...(n && !found.length ? [el('li', { class: 'empty' }, `Nothing in Buy later matches "${query}".`)] : found.map(holdRow)));
   }
 
   // --- Returns ---
@@ -139,6 +146,12 @@ globalThis.CartWatchViews = (() => {
     $('returns-refunded-total').textContent = L.fmtMoney(symbol, s.refundedTotal);
     $('returns-link').href = `${origin}/your-returns`;
 
+    // A search only narrows the list, not the totals above it.
+    const query = $('returns-search').value.trim(), total = n + s.refunded.length + s.done.length;
+    $('returns-search').parentElement.hidden = !total;
+    for (const k of ['waiting', 'done']) s[k] = s[k].filter(r => L.nameMatches(r.name, query));
+    for (const k of ['pending', 'refunded']) s[k] = s[k].filter(o => [o.productName, ...(o.productNames || [])].some(name => L.nameMatches(name, query)));
+
     const row = (id, name, note, amount) => el(id ? 'a' : 'div', {
       class: 'item', ...(id && { href: L.orderUrl(origin, id), target: '_blank', rel: 'noopener', title: 'Open this order on Amazon' }),
     }, categoryTile(name),
@@ -147,7 +160,7 @@ globalThis.CartWatchViews = (() => {
         el('span', { class: 'item-note' }, note),
         id && el('span', { class: 'item-open' }, icon('open', 15), 'Open on Amazon')),
       amount > 0 && el('span', { class: 'amount' }, L.fmtMoney(symbol, amount)));
-    const orderRow = (o, status, amount) => row(o.id, orderName(o), `${shortDate(o.date)}, ${status}`, amount);
+    const orderRow = (o, status, amount) => row(o.id, orderName(o, query), `${shortDate(o.date)}, ${status}`, amount);
     const itemRow = r => {
       const amount = L.returnAmount(r), name = r.name || 'Unknown item';
       if (r.state === 'waiting') return row(r.orderId, name, 'Return started', amount || r.price);
@@ -158,7 +171,7 @@ globalThis.CartWatchViews = (() => {
     };
 
     const nodes = [], heading = text => nodes.push(el('h2', { class: 'day' }, text));
-    if (n) {
+    if (s.waiting.length + s.pending.length) {
       heading('Waiting for a refund');
       nodes.push(...s.waiting.map(itemRow), ...s.pending.map(o => orderRow(o, 'return started', o.amount)));
     }
@@ -176,7 +189,7 @@ globalThis.CartWatchViews = (() => {
       nodes.push(!(o.refundedAmount > 0) ? orderRow(o, 'partly refunded, amount not shown', 0)
         : orderRow(o, (o.refundedAmount >= o.amount ? 'fully refunded' : 'partly refunded') + (o.refundToBalance > 0 ? ' to your balance' : ''), o.refundedAmount));
     }
-    $('returns-list').replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'empty' }, filtered ? 'No returns for the people you picked.' : 'Click "Update returns" below to read your returns and refunds from Amazon.')]));
+    $('returns-list').replaceChildren(...(nodes.length ? nodes : [el('p', { class: 'empty' }, query && total ? `No returns match "${query}".` : filtered ? 'No returns for the people you picked.' : 'Click "Update returns" below to read your returns and refunds from Amazon.')]));
   }
 
   // --- Prices ---
@@ -253,6 +266,7 @@ globalThis.CartWatchViews = (() => {
   }
 
   const excludedPrices = new Set(); // ship-to names the user has unticked
+  let showStill = false; // showing the items whose price barely moved
   let reviewing = false; // showing the set-aside items instead of the regular ones
 
   async function renderPrices() {
@@ -276,9 +290,13 @@ globalThis.CartWatchViews = (() => {
     $('prices-review').textContent = reviewing ? 'Done' : 'Review';
 
     // Items left out for barely moving, counting only those the filter would show.
-    const still = regular.filter(i => !L.priceMoved(i) && (!subsOnly || i.subscribed)).length;
-    $('prices-hidden').hidden = !still || reviewing || !!query.trim();
-    $('prices-hidden').textContent = `${still} ${still === 1 ? 'item' : 'items'} with little or no price change left out. Search by name to see ${still === 1 ? 'it' : 'them'}.`;
+    const stillItems = L.filterItems(regular.filter(i => !L.priceMoved(i)), { sort: $('prices-sort').value, subsOnly });
+    const still = stillItems.length, foot = still > 0 && !reviewing && !query.trim();
+    $('prices-hidden').hidden = !foot;
+    $('prices-hidden-text').textContent = `${still} ${still === 1 ? 'item' : 'items'} with little or no price change`;
+    $('prices-still-btn').textContent = `${showStill ? 'Hide' : 'Show'} ${still === 1 ? 'it' : 'them'}`;
+    $('prices-still-btn').setAttribute('aria-expanded', String(showStill));
+    $('prices-still').replaceChildren(...(foot && showStill ? stillItems.map(i => priceRow(i, origin, symbol)) : []));
 
     const none = !regular.length && !setAside.length;
     const empty = none && !query.trim() && excludedPrices.size ? 'Nothing bought more than once by the people you picked.'
@@ -437,6 +455,9 @@ globalThis.CartWatchViews = (() => {
       e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true'));
       renderPrices();
     });
+    $('prices-still-btn').addEventListener('click', () => { showStill = !showStill; renderPrices(); });
+    $('holds-search').addEventListener('input', renderHolds);
+    $('returns-search').addEventListener('input', renderReturns);
     $('prices-review').addEventListener('click', () => { reviewing = !reviewing; renderPrices(); });
     $('prices-scan').addEventListener('click', () => {
       requestScan({ startMonth: L.offsetMonth(thisMonth(), -12), targetMonth: thisMonth(), force: true });

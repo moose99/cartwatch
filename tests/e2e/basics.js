@@ -168,7 +168,7 @@ const srv = https
   ok('quantity counted');
   await a.click('.days button:nth-child(3)');
   await a.waitForFunction(() =>
-    document.querySelector('#cartwatch-root').shadowRoot.querySelector('.prod').textContent.includes('On hold until'),
+    document.querySelector('#cartwatch-root').shadowRoot.querySelector('.prod').textContent.includes('In Buy later until'),
   );
   ok('2 week hold saved');
   await a.goto('https://www.amazon.com/gp/cart/view.html');

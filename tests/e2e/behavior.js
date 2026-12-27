@@ -338,7 +338,7 @@ const srv = https
   await S(200);
   console.log('     after: ' + (await a.innerText('.dlg')).replace(/\n+/g, ' | '));
   await a.screenshot({ path: OUT + '/r5.png' });
-  assert.equal(await a.innerText('.dhead h2'), 'Pure Maple Syrup, 32 oz on hold for 2 weeks');
+  assert.equal(await a.innerText('.dhead h2'), 'Pure Maple Syrup, 32 oz added to Buy later for 2 weeks');
   assert.doesNotMatch(await a.innerText('.dbody'), /open your cart/);
   await a.click('.skip');
   const hs = (await get('holds')).holds;
@@ -351,13 +351,13 @@ const srv = https
   await a.goto('https://www.amazon.com/cart/smart-wagon?ref=x');
   await a.waitForSelector('.strip');
   await a.click('[name=proceedToRetailCheckout]');
-  assert.match(await a.innerText('.dlg'), /Cancel checkout[^]*Put an item on hold and decide later if you want to buy it/);
+  assert.match(await a.innerText('.dlg'), /Cancel checkout[^]*Add an item to Buy later and decide then if you want to buy it/);
   await a.locator('.items input').nth(0).check();
   await a.locator('.items input').nth(1).check();
   await a.click('.days button:nth-child(2)');
   await S(200);
-  assert.equal(await a.innerText('.dhead h2'), '2 items on hold for 1 week');
-  assert.match(await a.innerText('.dbody'), /Acme Whey Protein[^]*Pure Maple Syrup[^]*These are still[^]*open your cart and click "Save for later" under each one/);
+  assert.equal(await a.innerText('.dhead h2'), '2 items added to Buy later for 1 week');
+  assert.match(await a.innerText('.dbody'), /Acme Whey Protein[^]*Pure Maple Syrup[^]*These are still[^]*open your cart and click Amazon's "Save for later" under each one/);
   await a.screenshot({ path: OUT + '/r5b.png' });
   await a.click('.skip');
   await a.waitForURL('https://www.amazon.com/gp/cart/view.html');

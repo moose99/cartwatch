@@ -17,7 +17,7 @@ Chrome MV3 extension that tracks Amazon spending against a monthly budget and pa
 - `check.js` / `check-window.js` - "Check Amazon pages" in the More menu of a local copy: opens real Amazon pages and reports whether CartWatch can still read them
 - `check-button.js` - "Check a Buy now button" in the same menu: describes the button under the mouse and whether it would pause
 - `ui.js` - Icons, category tiles, budget bars and dropdown menus for the window
-- `views.js` - Holds, Returns and Prices tabs, plus the Export and Settings windows
+- `views.js` - Buy later (called holds in the code), Returns and Prices tabs, plus the Export and Settings windows
 - `tools/capture-layout.js` - Console script that saves an Amazon page's layout with personal text blanked out
 - `gen-icons.js` - One-off icon generation utility
 - `icons/` - PNG/SVG icons at 16/48/128px

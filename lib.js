@@ -363,6 +363,9 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   const nameKey = n => n.toLowerCase().replace(/\s+/g, ' ').trim();
 
+  // Whether a name has every word of a search in it, in any order. An empty search fits all.
+  const nameMatches = (name, query) => nameKey(query).split(' ').every(w => nameKey(name || '').includes(w));
+
   // Finds products bought more than once and how their price moved. Order history
   // only shows order totals, so only single-product orders can be compared.
   function repeatItems(orders, subs = {}) {
@@ -416,8 +419,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   // Every typed word has to appear somewhere in the name, in any order.
   function filterItems(items, { query = '', sort = 'increase', subsOnly = false } = {}) {
-    const words = nameKey(query).split(' ').filter(Boolean);
-    const out = items.filter(i => (!subsOnly || i.subscribed) && words.every(w => nameKey(i.name).includes(w)));
+    const out = items.filter(i => (!subsOnly || i.subscribed) && nameMatches(i.name, query));
     return sort === 'name' ? out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })) : out;
   }
 
@@ -642,12 +644,12 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // Opens a pre-filled Google Calendar event at 9:00 on the due date.
   function calendarUrl(hold) {
     const day = ymd(new Date(hold.dueAt)).replace(/-/g, '');
-    const price = hold.price != null ? ` Price when held: ${fmtMoney(hold.symbol, hold.price)}.` : '';
+    const price = hold.price != null ? ` Price when added: ${fmtMoney(hold.symbol, hold.price)}.` : '';
     const params = new URLSearchParams({
       action: 'TEMPLATE',
       text: `Still want this? ${hold.title.slice(0, 80)}`,
       dates: `${day}T090000/${day}T091500`,
-      details: `You put this on hold with CartWatch.${price}\n${hold.url}`,
+      details: `You added this to Buy later in CartWatch.${price}\n${hold.url}`,
     });
     return `https://calendar.google.com/calendar/render?${params}`;
   }
@@ -718,7 +720,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, withoutDoubles, refreshStartMonth, isReturnPending, returnsSummary,
     parseReturn, returnAmount, mergeReturns, applyReturns,
-    asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
+    asinFromUrl, nameMatches, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     isBuyNowLabel, reachesLimit, shouldPause, shortTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, isReload, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
