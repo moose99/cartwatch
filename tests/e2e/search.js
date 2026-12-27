@@ -62,10 +62,10 @@ const hold = (id, title, price) => ({ id, asin: id, title, price, symbol: '$', o
 
   await p.click('[data-tab=holds]');
   await until('#holds-list .hold', 2);
-  assert.equal(await text('#holds-headline'), '$52.00 to buy later');
+  assert.equal(await text('#holds-headline'), '2 items to buy later, totaling $52.00');
   await p.fill('#holds-search', 'mask');
   await until('#holds-list .hold', 1);
-  assert.equal(await text('#holds-headline'), '$52.00 to buy later');
+  assert.equal(await text('#holds-headline'), '2 items to buy later, totaling $52.00');
   await shot('later');
   await p.fill('#holds-search', 'zebra');
   await p.waitForFunction(() => document.querySelector('#holds-list').innerText === 'Nothing in Buy later matches "zebra".');

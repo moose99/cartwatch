@@ -45,6 +45,7 @@ ul { list-style: none; }
 .head { background: var(--brand); color: #fff; padding: 14px 16px 18px; flex-shrink: 0; }
 .head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-height: 32px; }
 .headline { font-family: var(--display); font-weight: 700; line-height: 1.08; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.headline-s { font-size: clamp(16px, 4.9vw, 20px); }
 .headline-l { font-size: clamp(30px, 9.5vw, 40px); }
 .headline-m { font-size: clamp(25px, 7.4vw, 31px); }
 .head > .headline:first-child { margin-top: 6px; }
@@ -186,7 +187,6 @@ a.item:hover { background: var(--panel); }
 /* Lines up with the item's name. */
 .hold-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: 2px 8px 0 62px; }
 .hold-links .text-btn { gap: 4px; font-size: 12px; }
-.hold-links.remind { padding-top: 6px; }
 .hold-links .icon { width: 13px; height: 13px; }
 
 /* Returns */

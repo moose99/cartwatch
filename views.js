@@ -82,11 +82,8 @@ globalThis.CartWatchViews = (() => {
     });
   }
 
-  let reminding = null; // the item whose reminder is being set
-
   function holdRow(h) {
     const due = h.status === 'due';
-    const remind = days => { reminding = null; patchHold(h.id, { status: 'waiting', dueAt: Date.now() + days * L.DAY }); };
     // The last action has no words, so everything fits on one line. Its name shows when pointing at it.
     const short = (label, link) => { link.title = label; link.setAttribute('aria-label', label); return link; };
     return el('li', { class: 'hold' + (due ? ' hold-due' : '') },
@@ -94,18 +91,15 @@ globalThis.CartWatchViews = (() => {
         categoryTile(h.title),
         el('div', { class: 'item-text' },
           el('span', { class: 'item-name', title: h.title }, h.title),
-          el('span', { class: 'item-note' }, due ? `Reminder from ${tsDate(h.dueAt)}. Still want it?` : h.dueAt === null ? 'No reminder' : `Reminder ${tsDate(h.dueAt)}, ${L.untilText(h.dueAt)}`),
+          h.dueAt !== null && el('span', { class: 'item-note' }, due ? `Reminder from ${tsDate(h.dueAt)}. Still want it?` : `Reminder ${tsDate(h.dueAt)}, ${L.untilText(h.dueAt)}`),
           priceLine(h)),
         h.price !== null && el('span', { class: 'amount' }, L.fmtMoney(h.symbol, h.price))),
       el('div', { class: 'hold-links' },
         btn('Remove', () => patchHold(h.id, { status: 'skipped' }), 'btn-main btn-xs'),
         extLink(h.url, 'open', 'Open on Amazon'),
         act('tag', checking.has(h.id) ? 'Checking...' : 'Check price', () => checkPrice(h), checking.has(h.id)),
-        due ? short('Remind me in 1 more week', act('clock', '', () => remind(7)))
-          : h.dueAt === null ? short('Set a reminder', act('clock', '', () => { reminding = reminding === h.id ? null : h.id; render('holds'); }))
-          : short('Add to calendar', extLink(L.calendarUrl(h), 'calendar', ''))),
-      reminding === h.id && h.dueAt === null && el('div', { class: 'hold-links remind' }, el('span', { class: 'item-note' }, 'When?'),
-        ...[[2, '2 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']].map(([n, label]) => btn(label, () => remind(n), 'btn-line btn-xs'))));
+        due ? short('Remind me in 1 more week', act('clock', '', () => patchHold(h.id, { status: 'waiting', dueAt: Date.now() + 7 * L.DAY })))
+          : h.dueAt !== null && short('Add to calendar', extLink(L.calendarUrl(h), 'calendar', ''))));
   }
 
   const sumText = totals => Object.entries(totals).map(([sym, n]) => L.fmtMoney(sym, n)).join(' + ');
@@ -118,10 +112,10 @@ globalThis.CartWatchViews = (() => {
     for (const h of active) if (h.price !== null) held[h.symbol] = (held[h.symbol] || 0) + h.price;
 
     const n = active.length;
-    $('holds-headline').textContent = !n ? 'Nothing to buy later' : Object.keys(held).length ? `${sumText(held)} to buy later` : `${n} to buy later`;
-    $('holds-count').textContent = !n ? 'On an Amazon product page, click "Add to Buy later".'
-      : s.due.length ? `${s.due.length === 1 ? '1 item is' : `${s.due.length} items are`} ready for a decision.`
-      : n === 1 ? "1 item is in Buy later and hasn't been purchased yet." : `${n} items are in Buy later and haven't been purchased yet.`;
+    $('holds-headline').textContent = !n ? 'Nothing to buy later'
+      : `${n} ${n === 1 ? 'item' : 'items'} to buy later${Object.keys(held).length ? `, totaling ${sumText(held)}` : ''}`;
+    $('holds-count').hidden = !!n;
+    $('holds-count').textContent = 'On an Amazon product page, click "Add to Buy later".';
     // An item held without a price can't add to the money kept.
     const kept = Object.fromEntries(Object.entries(s.skippedTotals).filter(([, sum]) => sum > 0));
     const items = `${s.skippedCount} ${s.skippedCount === 1 ? 'item' : 'items'}`;
