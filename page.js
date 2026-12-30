@@ -486,8 +486,8 @@
       const items = checkout ? readCartItems() : [];
       const { product, amount } = buy ? readPurchase(buy) : { product: null, amount: readCartTotal(checkout, items) };
       const hold = product && L.activeHold(state.holds, product.asin);
-      // A cart holding something you chose to wait on pauses too, however small the total.
-      if (!L.shouldPause({ settings: state.settings, summary: state.summary, price: amount, hold: hold || waitingIn(items)[0] })) {
+      // Items in Buy later follow the same rule as any other purchase.
+      if (!L.shouldPause({ settings: state.settings, summary: state.summary, price: amount })) {
         if (hold) markBought([product.asin]);
         return;
       }
@@ -687,7 +687,7 @@
     BUY_NOW, CHECKOUT, readProduct, readCartItems, readCartTotal, findBuyNow, readPurchase,
     settings: () => state?.settings || null,
     budget: price => (!state.summary ? 'not set for this site' : L.reachesLimit(state.summary, price, state.settings.pauseAt) ? 'would reach the pause level' : 'would stay BELOW the pause level'),
-    wouldPause: (product, price) => L.shouldPause({ settings: state.settings, summary: state.summary, price, hold: product && L.activeHold(state.holds, product.asin) }),
+    wouldPause: price => L.shouldPause({ settings: state.settings, summary: state.summary, price }),
     strip: () => (!state ? 'loading' : !state.settings.strip ? 'off' : root?.querySelector('.strip') ? 'shown' : 'missing'),
   } };
 

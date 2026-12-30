@@ -200,8 +200,11 @@ const srv = https
   console.log('     due strip:', (await a.innerText('.prod')).replace(/\n/g, ' | '));
   await a.screenshot({ path: OUT + '/4-due.png' });
   await a.click('#buy-now-button');
+  await a.waitForSelector('.dlg');
+  await a.waitForSelector('.any:not([disabled])');
+  await a.click('.any');
   await a.waitForURL('**/bought*');
-  ok('no pause once the wait is over');
+  ok('over budget, an item pauses after its reminder too');
   await set({
     holds: [
       ...holds,

@@ -86,10 +86,8 @@ https
   await p.goto(B + '/cart');
   await strip();
   await p.click('[name=proceedToRetailCheckout]');
-  await p.waitForSelector('.dlg');
-  console.log((await p.innerText('.dlg')).replace(/\n+/g, ' | '));
-  await p.setViewportSize({ width: 900, height: 760 });
-  await p.screenshot({ path: OUT + '/small.png' });
+  await p.waitForURL('**/checkout*');
+  console.log('ok $12.71 cart with the held milk goes through');
   // Larger purchases pause only when they would leave a quarter of the budget or less.
   const S = 'https://www.amazon.com';
   const set = o => sw.evaluate(o => chrome.storage.local.set(o), o);
@@ -116,7 +114,9 @@ https
   await checkout('no budget: goes through', { orders: spent(500), budget: 0 }, false);
   await checkout('budget for another Amazon site: goes through', { orders: spent(500), amazonOrigin: 'https://www.amazon.co.uk' }, false);
   const hold = { id: 'h', asin: 'B0TENT0001', title: 'Acme Tent', price: 120, symbol: '$', origin: S, url: S, status: 'waiting', addedAt: Date.now(), dueAt: Date.now() + 9e8, priceNow: null, checkedAt: null };
-  await checkout('no budget: an item on hold still pauses', { orders: {}, budget: 0, holds: [hold] }, true);
+  await checkout('no budget: an item in Buy later goes through', { orders: {}, budget: 0, holds: [hold] }, false);
+  await checkout('budget left: an item in Buy later goes through', { orders: {}, budget: 1000, holds: [hold] }, false);
+  await checkout('near the budget: an item in Buy later pauses', { orders: {}, holds: [hold] }, true);
   if (errs.length) throw Error(errs.join());
   console.log('errors', errs);
   await c.close();

@@ -146,8 +146,6 @@ test('when to pause', () => {
   assert.equal(pause({ price: 15 }), true);
   assert.equal(pause({ price: null }), true);
   assert.equal(pause({ price: 14.99 }), false); // small purchases never pause, even over budget
-  assert.equal(pause({ price: 500, hold: { status: 'due' } }), false);
-  assert.equal(pause({ price: 5, hold: { status: 'waiting' } }), true);
   assert.equal(pause({ price: 500, settings: { ...settings, pause: false } }), false);
   // Only when it would leave a quarter of the budget or less.
   assert.equal(pause({ price: 20, summary: left(100) }), false);
@@ -162,10 +160,9 @@ test('when to pause', () => {
   assert.deepEqual([at(50, 20, 70.01), at(50, 20, 70)], [false, true]);
   assert.deepEqual([at(100, 20, 20.01), at(100, 20, 20)], [false, true]);
   assert.deepEqual([at(0, 20, 100), at(0, 20, 150), at(0, 14.99, 100), at(0, null, 100)], [true, true, false, true]);
-  // Without a budget, only items on hold pause.
+  // Without a budget, nothing pauses.
   assert.equal(pause({ price: 500, summary: null }), false);
   assert.equal(pause({ price: null, summary: null }), false);
-  assert.equal(pause({ price: 5, summary: null, hold: { status: 'waiting' } }), true);
 });
 
 test('holds, totals and the calendar link', () => {
@@ -184,13 +181,11 @@ test('holds, totals and the calendar link', () => {
   assert.equal(L.markBought([h], 'https://www.amazon.com', ['B0ABCDEF12'])[0].status, 'bought');
 });
 
-test('an item saved without a reminder comes last and pauses only near the budget', () => {
+test('an item saved without a reminder comes last', () => {
   const make = (asin, days, at) => L.makeHold({ asin, title: asin, price: 5, symbol: '$', origin: 'https://www.amazon.com', days }, at);
   const none = make('none', null, 1000), newer = make('newer', null, 2000);
   assert.deepEqual([none.dueAt, none.status], [null, 'waiting']);
   assert.deepEqual(L.holdsSummary([none, make('late', 30, 1000), newer, make('soon', 2, 1000)]).waiting.map(h => h.asin), ['soon', 'late', 'newer', 'none']);
-  const settings = { ...L.DEFAULT_SETTINGS }, pause = (price, spent) => L.shouldPause({ settings, price, hold: none, summary: { spent, budget: 100, remaining: 100 - spent } });
-  assert.deepEqual([pause(5, 90), pause(20, 0), pause(20, 90)], [false, false, true]);
 });
 
 test('export escapes commas, quotes and formulas, and keeps to the range', () => {

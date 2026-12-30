@@ -602,11 +602,8 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return percent <= 0 || Math.round(spent * 100) >= Math.round(summary.budget * percent);
   }
 
-  function shouldPause({ settings, price, hold, summary }) {
+  function shouldPause({ settings, price, summary }) {
     if (!settings.pause) return false;
-    if (hold?.status === 'due') return false; // the reminder has come, let it through
-    // One saved without a reminder has no date to wait for, so it pauses like anything else.
-    if (hold?.status === 'waiting' && hold.dueAt !== null) return true;
     if (price != null && price < settings.pauseMin) return false;
     return reachesLimit(summary, price, settings.pauseAt);
   }

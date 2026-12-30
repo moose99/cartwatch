@@ -140,12 +140,18 @@ const srv = https
   await p.waitForTimeout(300);
   let h = await holds();
   assert.deepEqual([h.length, h[0].asin, h[0].title, h[0].price], [1, 'B0SOAP0001', 'Acme Laundry Soap, 96 Pack', 33]);
-  assert.match(await pauses('/cheap', '.buy'), /This is in Buy later, with a reminder on/);
-  h = await holds();
-  await set({ holds: [{ ...h[0], dueAt: null }] });
+  // An item in Buy later follows the same rule as any other: near the budget, and not a small price.
+  const waits = h;
+  assert.match(await pauses('/gp/buyagain', '.buy'), /This is in Buy later, with a reminder on/);
   await passes('/cheap', '.buy');
+  for (const status of ['waiting', 'due']) {
+    await set({ holds: [{ ...waits[0], status }], budget: 100000 });
+    await passes('/gp/buyagain', '.buy');
+  }
+  await set({ holds: [{ ...waits[0], status: 'due' }], budget: 100 });
+  await pauses('/gp/buyagain', '.buy');
   await set({ holds: [] });
-  console.log('ok holding from the panel keeps the right product, and held items pause at any price');
+  console.log('ok holding from the panel keeps the right product, and items in Buy later pause only near the budget');
 
   await passes('/cheap', '.buy');
   assert.equal(await bought(), 1);

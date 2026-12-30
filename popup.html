@@ -204,11 +204,11 @@
     <div class="scroll screen-body">
       <h2>Pause before you buy</h2>
       <div class="card">
-        <label class="set-row"><span>Pause at Buy Now, Add to delivery and checkout<small>If you try to buy something in Buy later, CartWatch always pauses first, until its reminder date.</small></span><input type="checkbox" class="switch" id="set-pause"></label>
-        <label class="set-row set-slide"><span>Pause when spending reaches<small>Percent of your monthly budget, counting the purchase you're about to make. Without a budget, only Buy later items with a reminder pause.</small></span>
+        <label class="set-row"><span>Pause at Buy Now, Add to delivery and checkout<small>Asks you to think twice when buying if you're close to your budget.</small></span><input type="checkbox" class="switch" id="set-pause"></label>
+        <label class="set-row set-slide"><span>Pause when spending reaches<small>Percent of your monthly budget, including this purchase.</small></span>
           <output id="set-pause-at-text" for="set-pause-at"></output>
           <input type="range" id="set-pause-at" min="0" max="100" step="5"></label>
-        <label class="set-row"><span>Only pause at or above<small>Smaller purchases go straight through, unless they have a Buy later reminder.</small></span>
+        <label class="set-row"><span>Only pause at or above<small>Smaller purchases go straight through.</small></span>
           <span class="set-num"><span id="set-symbol">$</span><input type="number" id="set-pause-min" min="0" step="5"></span></label>
         <label class="set-row"><span>Wait before you can buy anyway</span>
           <span class="set-num"><input type="number" id="set-pause-seconds" min="0" max="120" step="5"><span>sec</span></span></label>
@@ -307,7 +307,7 @@
         <ol>
           <li>A small budget strip shows what you have left while you shop on Amazon. Drag it anywhere you like.</li>
           <li>When a larger purchase brings you close to your monthly budget, or over it, Buy Now, Add to delivery and Proceed to checkout pause first. You can cancel the purchase, or add the item to <strong>Buy later</strong> and pick when to be reminded, up to a month from now. Choose how close in <strong>Settings</strong>.</li>
-          <li>If you try to buy something in <strong>Buy later</strong>, CartWatch always pauses first, until its reminder date. Without a budget, only those items pause. Items with no reminder pause like any other purchase.</li>
+          <li>As long as you have enough budget left, you can buy without a pause, including items in <strong>Buy later</strong>. With no budget set, nothing pauses.</li>
           <li>On the reminder date, the <strong>Buy later</strong> tab asks if you still want the item and checks whether the price changed. For a notification too, turn it on in <strong>Settings</strong>.</li>
           <li>CartWatch works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.</li>
         </ol>
