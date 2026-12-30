@@ -113,7 +113,7 @@
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  CartWatchViews.init({ requestScan: startScan });
+  CartWatchViews.init({ requestScan: startScan, isScanning: () => !!scanning });
   // The background asks for a tab when a reminder is clicked.
   chrome.runtime.onMessage.addListener(msg => { if (msg.type === 'showTab') switchTab(msg.tab); });
 
@@ -443,8 +443,9 @@
   // The button says what it will read, which depends on the tab.
   function labelScanButton() {
     $('footer').classList.toggle('no-scan', activeTab === 'holds');
+    $('footer').classList.toggle('two-scans', activeTab === 'prices');
     if (scanning) return;
-    const label = { orders: `Update ${shortMonth(viewMonth)}`, trends: `Update ${trendsRange} months`, returns: 'Update returns' }[activeTab];
+    const label = { orders: `Update ${shortMonth(viewMonth)}`, trends: `Update ${trendsRange} months`, returns: 'Update returns', prices: 'Update 6 months' }[activeTab];
     $('scan-label').textContent = label || `Update ${shortMonth(currentYearMonth())}`;
   }
 

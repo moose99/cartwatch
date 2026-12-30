@@ -226,7 +226,11 @@ const srv = https
   await pop.click('#scan-btn');
   await S(300);
   await pop.click('[data-tab=prices]');
-  await pop.click('#prices-scan');
+  assert(await pop.isHidden('#prices-scan')); // one button shows the progress of the scan that is running
+  await pop.evaluate(() => {
+    const month = L => L.ymd(new Date()).slice(0, 7), L = CartWatchLib;
+    return chrome.runtime.sendMessage({ type: 'startScan', baseUrl: 'https://www.amazon.com', targetMonth: month(L), startMonth: L.offsetMonth(month(L), -12), force: true });
+  });
   await S(300);
   assert(await sw.evaluate(() => pendingScan !== null));
   delay = 300;
