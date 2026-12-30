@@ -137,6 +137,7 @@ const srv = https
   show('products fill in after the date and total', r);
   assert.equal(r.n, 30);
   assert(Object.values(r.orders).every(o => /^Thing /.test(o.productName)));
+  assert(Object.values(r.orders).every(o => o.itemAsins.length === 1 && o.itemAsins[0] === o.asins[0]), 'each item keeps its product');
   mode = 'once';
   await clear();
   r = await scan(YM(2), YM(0));

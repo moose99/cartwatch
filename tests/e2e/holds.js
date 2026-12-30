@@ -123,10 +123,12 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   assert.deepEqual(await p.locator('.hold .item-name').allInnerTexts(), ['dated', 'none']);
   assert.equal(await p.locator('.hold-due').count(), 0);
   assert.doesNotMatch(await row.innerText(), /remind/i);
-  assert.equal(await row.locator('[title="Add to calendar"], .item-note').count(), 0);
-  assert.equal(await row.locator('.hold-links > *').count(), 3);
+  assert.equal(await row.locator('[href*="calendar"], .item-note').count(), 0);
+  assert.equal(await row.locator('.row-links > *').count(), 3);
+  assert.deepEqual(await p.locator('.hold').first().locator('.row-links > *').allInnerTexts(), ['Remove', 'Open Item', 'Check price', 'Add to calendar']);
   await p.setViewportSize({ width: 389, height: 560 });
   await p.waitForTimeout(100);
+  assert(await p.locator('.hold .row-links').evaluateAll(rows => rows.every(r => r.offsetHeight < 40)), 'the actions fit on one line');
   await p.screenshot({ path: OUT + '/holds-remind.png' });
   console.log('ok an item without a reminder is just listed, after the dated ones');
   // After notifications are turned off, Chrome keeps the API but refuses every call.

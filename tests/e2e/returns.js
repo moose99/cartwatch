@@ -109,7 +109,7 @@ https.createServer(tls(), (q, r) => {
   assert.equal(await text('#returns-refunded-total'), '$139.50');
   const rows = (await p.locator('#returns-list > *').allInnerTexts()).map(t => t.replace(/\s*\n\s*/g, ' | '));
   console.log(rows);
-  assert.deepEqual(rows.map(t => t.replace(/ \| Open on Amazon/, '')), [
+  assert.deepEqual(rows.map(t => t.replace(/ \| Open Order \| Open Item$/, '')), [
     'Waiting for a refund', 'Acme Case | Return started | $40.00',
     "Refunded, from Amazon's last 3 months",
     `Acme Lamp Shade | Refund on its way to your card, by ${short(days(3))} | $21.50`,
@@ -119,7 +119,9 @@ https.createServer(tls(), (q, r) => {
     `Other refunds, ordered in ${first.toLocaleDateString('en-US', { month: 'long' })}`, `Acme Heater | ${short(first)}, fully refunded | $25.00`,
   ]);
   assert(!JSON.stringify((await get()).returns).includes('Advert'));
-  assert.match(await p.locator('#returns-list a.item').first().getAttribute('href'), new RegExp(id(3)));
+  const links = await p.locator('#returns-list .entry').first().locator('.row-links a').evaluateAll(as => as.map(a => a.href));
+  assert.equal(links.length, 2);
+  assert(links[0].includes(id(3)) && links[1].endsWith('/dp/B0ACME0003'), links.join());
   await p.screenshot({ path: OUT + '/returns.png' });
   ok('the list matches Amazon, item by item, and refunds to the card lower spending');
 

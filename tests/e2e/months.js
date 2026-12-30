@@ -112,7 +112,8 @@ const order = (month, amount, title, x = {}) => ({ id: `111-${++n}`, date: `${ym
   await p.click('[data-tab=returns]');
   assert.equal(await label(), 'Update returns');
   await p.waitForSelector('#returns-list .item');
-  assert.match(await text('#returns-list .item'), /Open on Amazon/);
+  assert.equal(await p.locator('#returns-list a.item, #orders-list a.item').count(), 0, 'a row is not a link');
+  assert.deepEqual(await p.locator('#returns-list .entry').first().locator('.row-links > *').allInnerTexts(), ['Open Order']); // no product link was saved
   await shot('returns');
   await p.click('[data-tab=prices]');
   assert(await p.isHidden('#scan-btn'));

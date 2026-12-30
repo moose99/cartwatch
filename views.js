@@ -8,8 +8,7 @@ globalThis.CartWatchViews = (() => {
   let checking = new Set();
 
   const UI = globalThis.CartWatchUI;
-  const { el, icon, categoryTile } = UI;
-  const extLink = (href, glyph, text) => el('a', { href, target: '_blank', rel: 'noopener', class: 'text-btn' }, icon(glyph, 15), text);
+  const { el, icon, categoryTile, extLink, rowLinks, openOrder, openItem } = UI;
   const act = (glyph, text, onclick, disabled) => el('button', { onclick, disabled: !!disabled, class: 'text-btn' }, icon(glyph, 15), text);
   const btn = (text, onclick, cls) => el('button', { onclick, class: `btn ${cls}` }, text);
 
@@ -35,11 +34,12 @@ globalThis.CartWatchViews = (() => {
     return new Date(y, m - 1, d).toLocaleDateString(L.LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
   };
   const tsDate = ts => shortDate(L.ymd(new Date(ts)));
+  // Which item an order is named after: the first one, or the one that was searched for.
+  const namedItem = (o, query) => Math.max(0, query ? (o.productNames || []).findIndex(n => L.nameMatches(n, query)) : 0);
   // The name an order goes by. While searching, that is the item that was found.
   const orderName = (o, query = '') => {
-    const found = query && o.productNames?.find(n => L.nameMatches(n, query));
-    if (found && found !== o.productNames[0]) return o.productNames.length > 1 ? `${found} +${o.productNames.length - 1} more` : found;
-    return (o.productNames?.length > 1 ? `${o.productNames[0]} +${o.productNames.length - 1} more` : o.productName || 'Unknown order');
+    if (o.productNames?.length > 1) return `${o.productNames[namedItem(o, query)]} +${o.productNames.length - 1} more`;
+    return o.productName || 'Unknown order';
   };
 
   // Fills a tab's "Everyone" chip and returns only the orders of the people still ticked.
@@ -84,9 +84,7 @@ globalThis.CartWatchViews = (() => {
 
   function holdRow(h) {
     const due = h.status === 'due';
-    // The last action has no words, so everything fits on one line. Its name shows when pointing at it.
-    const short = (label, link) => { link.title = label; link.setAttribute('aria-label', label); return link; };
-    return el('li', { class: 'hold' + (due ? ' hold-due' : '') },
+    return el('li', { class: 'entry hold' + (due ? ' hold-due' : '') },
       el('div', { class: 'item' },
         categoryTile(h.title),
         el('div', { class: 'item-text' },
@@ -94,12 +92,12 @@ globalThis.CartWatchViews = (() => {
           h.dueAt !== null && el('span', { class: 'item-note' }, due ? `Reminder from ${tsDate(h.dueAt)}. Still want it?` : `Reminder ${tsDate(h.dueAt)}, ${L.untilText(h.dueAt)}`),
           priceLine(h)),
         h.price !== null && el('span', { class: 'amount' }, L.fmtMoney(h.symbol, h.price))),
-      el('div', { class: 'hold-links' },
+      rowLinks(
         btn('Remove', () => patchHold(h.id, { status: 'skipped' }), 'btn-main btn-xs'),
-        extLink(h.url, 'open', 'Open on Amazon'),
+        openItem(h.origin, h.asin),
         act('tag', checking.has(h.id) ? 'Checking...' : 'Check price', () => checkPrice(h), checking.has(h.id)),
-        due ? short('Remind me in 1 more week', act('clock', '', () => patchHold(h.id, { status: 'waiting', dueAt: Date.now() + 7 * L.DAY })))
-          : h.dueAt !== null && short('Add to calendar', extLink(L.calendarUrl(h), 'calendar', ''))));
+        due ? act('clock', 'Remind in 1 week', () => patchHold(h.id, { status: 'waiting', dueAt: Date.now() + 7 * L.DAY }))
+          : h.dueAt !== null && extLink(L.calendarUrl(h), 'calendar', 'Add to calendar')));
   }
 
   const sumText = totals => Object.entries(totals).map(([sym, n]) => L.fmtMoney(sym, n)).join(' + ');
@@ -152,22 +150,21 @@ globalThis.CartWatchViews = (() => {
     for (const k of ['waiting', 'done']) s[k] = s[k].filter(r => L.nameMatches(r.name, query));
     for (const k of ['pending', 'refunded']) s[k] = s[k].filter(o => [o.productName, ...(o.productNames || [])].some(name => L.nameMatches(name, query)));
 
-    const row = (id, name, note, amount) => el(id ? 'a' : 'div', {
-      class: 'item', ...(id && { href: L.orderUrl(origin, id), target: '_blank', rel: 'noopener', title: 'Open this order on Amazon' }),
-    }, categoryTile(name),
-      el('span', { class: 'item-text' },
-        el('span', { class: 'item-name' }, name),
-        el('span', { class: 'item-note' }, note),
-        id && el('span', { class: 'item-open' }, icon('open', 15), 'Open on Amazon')),
-      amount > 0 && el('span', { class: 'amount' }, L.fmtMoney(symbol, amount)));
-    const orderRow = (o, status, amount) => row(o.id, orderName(o, query), `${shortDate(o.date)}, ${status}`, amount);
+    const row = (id, asin, name, note, amount) => el('div', { class: 'entry' },
+      el('div', { class: 'item' }, categoryTile(name),
+        el('span', { class: 'item-text' },
+          el('span', { class: 'item-name', title: name }, name),
+          el('span', { class: 'item-note' }, note)),
+        amount > 0 && el('span', { class: 'amount' }, L.fmtMoney(symbol, amount))),
+      (id || asin) && rowLinks(openOrder(origin, id), openItem(origin, asin)));
+    const orderRow = (o, status, amount) => row(o.id, L.itemAsin(o, namedItem(o, query)), orderName(o, query), `${shortDate(o.date)}, ${status}`, amount);
     const itemRow = r => {
       const amount = L.returnAmount(r), name = r.name || 'Unknown item';
-      if (r.state === 'waiting') return row(r.orderId, name, 'Return started', amount || r.price);
-      if (!amount) return row(r.orderId, name, 'Refunded, amount not shown by Amazon', 0);
+      if (r.state === 'waiting') return row(r.orderId, r.asin, name, 'Return started', amount || r.price);
+      if (!amount) return row(r.orderId, r.asin, name, 'Refunded, amount not shown by Amazon', 0);
       const to = r.balance && r.card ? ' to your card and balance' : r.balance ? ' to your balance' : r.card ? ' to your card' : '';
       const due = r.date > L.ymd(new Date());
-      return row(r.orderId, name, `${due ? 'Refund on its way' : 'Refunded'}${to}${r.date ? `, ${due ? 'by ' : ''}${shortDate(r.date)}` : ''}`, amount);
+      return row(r.orderId, r.asin, name, `${due ? 'Refund on its way' : 'Refunded'}${to}${r.date ? `, ${due ? 'by ' : ''}${shortDate(r.date)}` : ''}`, amount);
     };
 
     const nodes = [], heading = text => nodes.push(el('h2', { class: 'day' }, text));
@@ -252,7 +249,7 @@ globalThis.CartWatchViews = (() => {
     const sameMonth = i.first.date.slice(0, 7) === i.last.date.slice(0, 7);
     const when = iso => (sameMonth ? shortDate(iso) : monthYear(iso));
     const end = (buy, cls) => el('span', { class: `price-end ${cls}` }, el('span', {}, when(buy.date)), el('strong', {}, L.fmtMoney(symbol, buy.amount)));
-    return el('li', { class: 'price' }, categoryTile(i.name),
+    return el('li', { class: 'entry price' }, categoryTile(i.name),
       el('div', { class: 'price-body' },
         el('div', { class: 'price-line' },
           el('span', { class: 'item-name', title: i.name }, i.name),
@@ -265,9 +262,9 @@ globalThis.CartWatchViews = (() => {
             }, i.subscribed ? 'Subscribe & Save' : '+ Subscribe & Save')),
           el('span', {}, i.quantityChanged ? 'Quantity may differ' : dir ? `${dir === 'up' ? 'Up' : 'Down'} ${Math.abs(pct)}%` : 'No change')),
         el('div', { class: 'history' }, end(i.first, ''), priceChart(i, symbol, i.quantityChanged ? '' : dir), end(i.last, 'price-end-last')),
-        el('div', { class: 'price-links' },
+        rowLinks(
           extLink(L.similarSearchUrl(origin, i.name), 'search', 'Find substitutes'),
-          i.asin && extLink(`${origin}/dp/${i.asin}`, 'open', 'Open on Amazon'))));
+          openItem(origin, i.asin))));
   }
 
   const excludedPrices = new Set(); // ship-to names the user has unticked

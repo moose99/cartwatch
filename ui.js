@@ -73,6 +73,12 @@ globalThis.CartWatchUI = (() => {
     return svg;
   }
 
+  // The actions under a row. They look the same on every tab.
+  const extLink = (href, glyph, text) => el('a', { href, target: '_blank', rel: 'noopener', class: 'text-btn' }, icon(glyph, 15), text);
+  const rowLinks = (...links) => el('div', { class: 'row-links' }, ...links);
+  const openOrder = (origin, id) => id && extLink(L.orderUrl(origin, id), 'box', 'Open Order');
+  const openItem = (origin, asin) => asin && extLink(`${origin}/dp/${asin}`, 'open', 'Open Item');
+
   const CATEGORY_LOOK = {
     'Pets': ['paw', 'amber'], 'Baby': ['bottle', 'blue'], 'Gift cards': ['gift', 'purple'], 'Flowers & gifts': ['flower', 'rose'],
     'Health': ['heart', 'green'], 'Beauty & personal care': ['drop', 'rose'], 'Household supplies': ['spray', 'blue'],
@@ -84,7 +90,7 @@ globalThis.CartWatchUI = (() => {
   function categoryTile(name) {
     const category = L.categorize(name);
     const [glyph, tone] = CATEGORY_LOOK[category] || CATEGORY_LOOK.Other;
-    return el('span', { class: `tile tone-${tone}`, title: category === 'Other' ? undefined : `${category} (guessed from the name)` }, icon(glyph));
+    return el('span', { class: `tile tone-${tone}`, title: category === 'Other' ? undefined : category }, icon(glyph));
   }
 
   function budgetBar(parts, label) {
@@ -160,5 +166,5 @@ globalThis.CartWatchUI = (() => {
     document.querySelectorAll('[data-icon]').forEach(n => n.prepend(icon(n.dataset.icon, Number(n.dataset.size) || 18)));
   }
 
-  return { el, icon, categoryTile, budgetBar, wireMenu, closeMenu, fillChecks, chipLabel, peopleLabel, placeIcons };
+  return { el, icon, extLink, rowLinks, openOrder, openItem, categoryTile, budgetBar, wireMenu, closeMenu, fillChecks, chipLabel, peopleLabel, placeIcons };
 })();

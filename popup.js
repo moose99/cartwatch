@@ -303,7 +303,7 @@
       }
       // An order that is a fifth or more of the month is worth pointing out.
       const share = shown.length > 4 && spent > 0 ? L.netAmount(o) / spent : 0;
-      nodes.push(...orderRow(o, by !== 'date', share >= 0.2 ? Math.round(share * 100) : 0, query));
+      nodes.push(orderRow(o, by !== 'date', share >= 0.2 ? Math.round(share * 100) : 0, query));
     }
     list.replaceChildren(...nodes);
     list.scrollTop = savedScroll;
@@ -333,15 +333,20 @@
       onclick: () => { if (open) { expandedOrders.delete(key); closedOrders.add(key); render(); } else { expandedOrders.add(key); lookUpPrices(o); render(); } },
     }, `+${names.length - 1}`, icon('down', 12));
 
-    const row = el('div', { class: 'item' + (share ? ' item-big' : '') },
+    const row = el('div', { class: 'item' },
       UI.categoryTile(names[0]),
       el('span', { class: 'item-text' }, el('span', { class: 'item-name', title: names[0] }, names[0]), notes.length > 0 && el('span', { class: 'item-notes' }, ...notes)),
       expand,
       el('span', { class: 'amount' + (o.cancelled || isFullRefund(o) ? ' void' : '') }, fmt(o.amount)));
-    return open && names.length > 1
-      ? [row, el('ul', { class: 'sub-items' }, ...names.slice(1).map((n, i) => el('li', { title: n }, el('span', { class: 'sub-name' }, n), prices[i + 1] && el('span', { class: 'sub-price' }, priceText(prices[i + 1])))),
-        o.id && el('li', { class: 'sub-note' }, ...pricesNote(o, prices)))]
-      : [row];
+    const asin = L.itemAsin(o, 0);
+    return el('div', { class: 'entry' + (share ? ' item-big' : '') }, row,
+      (o.id || asin) && UI.rowLinks(UI.openOrder(site, o.id), UI.openItem(site, asin)),
+      open && names.length > 1 && el('ul', { class: 'sub-items' },
+        ...names.slice(1).map((n, i) => el('li', {},
+          el('span', { class: 'sub-name', title: n }, n),
+          prices[i + 1] && el('span', { class: 'sub-price' }, priceText(prices[i + 1])),
+          UI.openItem(site, L.itemAsin(o, i + 1)))),
+        o.id && el('li', { class: 'sub-note' }, ...pricesNote(o, prices))));
   }
 
   // What to say under an opened order: how the prices are doing, or what they leave out.
