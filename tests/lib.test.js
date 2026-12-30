@@ -470,3 +470,14 @@ test('cleanTitle: a name from the cart is kept once', () => {
   for (const t of [name, 'Acme Tea', 'Acme Tea Set with Acme Tea Pot', '', 'Tea']) assert.equal(L.cleanTitle(t), t);
   assert.equal(L.cleanTitle(null), '');
 });
+
+test('itemAsin: only a product that surely belongs to the item', () => {
+  const two = { productNames: ['Acme Tea', 'Acme Pot'], asins: ['B0ACME0001', 'B0ACME0002'] };
+  assert.equal(L.itemAsin(two, 1), 'B0ACME0002');
+  assert.equal(L.itemAsin({ ...two, returnStarted: true }, 1), null);
+  assert.equal(L.itemAsin({ ...two, returnStarted: true, itemAsins: ['B0ACME0002', 'B0ACME0001'] }, 1), 'B0ACME0001');
+  assert.equal(L.itemAsin({ productNames: ['Acme Tea', 'Acme Tea', 'Acme Pot'], asins: two.asins }, 2), null);
+  assert.equal(L.itemAsin({ productNames: ['Acme Tea'], asins: ['B0ACME0001'], returnStarted: true }, 0), 'B0ACME0001');
+  assert.equal(L.itemAsin({ productNames: ['Acme Tea'], asins: [], itemAsins: [null] }, 0), null);
+  assert.equal(L.itemAsin({ productName: 'Acme Store' }, 0), null);
+});

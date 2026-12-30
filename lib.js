@@ -356,6 +356,15 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   // --- Products and repeat purchases ---
 
+  // The product an order's item links to, or null if that isn't known for sure. Orders read by
+  // earlier versions have only a list of products, without repeats, and items being returned
+  // were moved to the front of the names.
+  function itemAsin(order, i) {
+    const n = order.productNames?.length, { itemAsins, asins } = order;
+    if (n && itemAsins?.length === n) return itemAsins[i] || null;
+    return n && asins?.length === n && (n === 1 || !order.returnStarted) ? asins[i] || null : null;
+  }
+
   function asinFromUrl(url) {
     const m = String(url || '').match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?=[/?#]|$)/i);
     return m ? m[1].toUpperCase() : null;
@@ -743,7 +752,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, withoutDoubles, refreshStartMonth, isReturnPending, returnsSummary,
     parseReturn, returnAmount, mergeReturns, applyReturns,
-    asinFromUrl, nameMatches, matchItemPrices, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
+    asinFromUrl, itemAsin, nameMatches, matchItemPrices, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     isBuyNowLabel, reachesLimit, shouldPause, shortTitle, cleanTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, isReload, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };

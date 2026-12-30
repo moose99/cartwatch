@@ -638,6 +638,7 @@ async function collectStep(orders) {
       origin: scanState.baseUrl,
       productName: o.productName || existing.productName || null,
       productNames: o.productNames || existing.productNames || null,
+      itemAsins: o.productNames ? o.itemAsins : existing.itemAsins || null,
       asins: o.asins?.length ? o.asins : (existing.asins || []),
       subscribeSave: !!(o.subscribeSave || existing.subscribeSave),
       shipTo: o.shipTo || existing.shipTo || null,

@@ -134,12 +134,13 @@
     const asins = [...new Set(titleEls.map(el => L.asinFromUrl(el.href)).filter(Boolean))];
     let productName = null;
     let productNames = null;
+    let itemAsins = null; // the product each name links to, in the same order as productNames
     if (titleEls.length > 0) {
-      let names = titleEls.map(el => el.textContent.trim()).filter(Boolean);
+      let items = titleEls.map(el => ({ name: el.textContent.trim(), asin: L.asinFromUrl(el.href) })).filter(i => i.name);
 
       // For multi-item orders, bubble items from a "Return started" shipment block
       // to the front so the badge lands on the correct product.
-      if (names.length > 1) {
+      if (items.length > 1) {
         const returningNames = new Set();
         titleEls.forEach(el => {
           let p = el.parentElement;
@@ -152,15 +153,17 @@
           }
         });
         if (returningNames.size > 0) {
-          names = [
-            ...names.filter(n => returningNames.has(n)),
-            ...names.filter(n => !returningNames.has(n)),
+          items = [
+            ...items.filter(i => returningNames.has(i.name)),
+            ...items.filter(i => !returningNames.has(i.name)),
           ];
         }
       }
 
+      const names = items.map(i => i.name);
       if (names.length > 0) {
         productNames = names;
+        itemAsins = items.map(i => i.asin);
         productName = names.slice(0, 2).join(', ');
         if (names.length > 2) productName += ` +${names.length - 2} more`;
       }
@@ -274,7 +277,7 @@
       return null;
     }
     if (fullRefundIndicator || cancelled) refundedAmount = amount || 0;
-    return { id, date, amount: amount || 0, totalMissing: !totalText, productName, productNames, asins, shipTo, paymentMethod, refundedAmount, refundComplete: fullRefundIndicator, refundUnknown, cancelled, returnStarted, subscribeSave };
+    return { id, date, amount: amount || 0, totalMissing: !totalText, productName, productNames, asins, itemAsins, shipTo, paymentMethod, refundedAmount, refundComplete: fullRefundIndicator, refundUnknown, cancelled, returnStarted, subscribeSave };
   }
 
   function getTotalCount() {
