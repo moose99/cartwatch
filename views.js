@@ -43,15 +43,21 @@ globalThis.CartWatchViews = (() => {
   };
 
   // Fills a tab's "Everyone" chip and returns only the orders of the people still ticked.
-  function filterByPerson(tab, orders, excluded, onChange) {
-    const people = new Set(Object.values(orders).map(o => o.shipTo).filter(Boolean));
+  // people: a set of those with something to show on the tab, so that picking one never
+  // gives an empty list. Orders of anyone else count only under "Everyone".
+  const lastPeople = {};
+  function filterByPerson(tab, orders, excluded, onChange, people) {
+    const gone = [...(lastPeople[tab] || [])].some(n => !people.has(n));
+    lastPeople[tab] = people;
+    // The one person picked has nothing left here, or there is no menu to change it back.
+    if (people.size < 2 || (gone && [...people].every(n => excluded.has(n)))) excluded.clear();
     const button = $(`${tab}-people-btn`);
     UI.fillChecks($(`${tab}-people-menu`), people, excluded, 'Everyone', onChange);
     // Prices has the least room, so "2 of 4 people" is just "2 people" there.
     const label = UI.peopleLabel(people, excluded);
     UI.chipLabel(button, tab === 'prices' ? label.replace(/ of \d+ people$/, ' people') : label, excluded.size > 0);
     button.parentElement.hidden = people.size < 2;
-    return Object.fromEntries(Object.entries(orders).filter(([, o]) => !(o.shipTo && excluded.has(o.shipTo))));
+    return !excluded.size ? orders : Object.fromEntries(Object.entries(orders).filter(([, o]) => !o.shipTo || (people.has(o.shipTo) && !excluded.has(o.shipTo))));
   }
 
   // --- Holds ---
@@ -130,7 +136,9 @@ globalThis.CartWatchViews = (() => {
 
   async function renderReturns() {
     const { orders, returns, origin, symbol } = await getData();
-    const shown = filterByPerson('returns', orders, excludedReturns, renderReturns);
+    const everyone = L.returnsSummary(orders, returns[origin]?.items), buyer = new Map(Object.values(orders).map(o => [o.id, o.shipTo]));
+    const people = new Set([...everyone.pending, ...everyone.refunded, ...[...everyone.waiting, ...everyone.done].map(r => ({ shipTo: buyer.get(r.orderId) }))].map(o => o.shipTo).filter(Boolean));
+    const shown = filterByPerson('returns', orders, excludedReturns, renderReturns, people);
     // Amazon's returns page doesn't say who an item was for. The order does, if it is saved.
     const known = new Set(Object.values(orders).map(o => o.id)), kept = new Set(Object.values(shown).map(o => o.id));
     const s = L.returnsSummary(shown, (returns[origin]?.items || []).filter(r => kept.has(r.orderId) || !known.has(r.orderId)));
@@ -275,8 +283,14 @@ globalThis.CartWatchViews = (() => {
   async function renderPrices() {
     const { orders, subs, origin, symbol, completedMonths } = await getData();
     const months = pricesRange, start = L.offsetMonth(thisMonth(), 1 - months);
-    const inRange = Object.entries(filterByPerson('prices', orders, excludedPrices, renderPrices)).filter(([, o]) => o.date?.slice(0, 7) >= start);
-    const all = L.repeatItems(Object.fromEntries(inRange), subs);
+    const inRange = Object.fromEntries(Object.entries(orders).filter(([, o]) => o.date?.slice(0, 7) >= start));
+    // Someone who bought an item once, and someone else once, has no item of their own here.
+    const hasItems = name => {
+      const s = L.splitUnlikely(L.repeatItems(Object.fromEntries(Object.entries(inRange).filter(([, o]) => o.shipTo === name))));
+      return s.regular.length + s.setAside.length > 0;
+    };
+    const people = new Set([...new Set(Object.values(inRange).map(o => o.shipTo).filter(Boolean))].filter(hasItems));
+    const all = L.repeatItems(filterByPerson('prices', inRange, excludedPrices, renderPrices, people), subs);
     const { regular, setAside } = L.splitUnlikely(all);
     if (!setAside.length) reviewing = false;
     const moved = regular.filter(L.priceMoved);
