@@ -407,6 +407,8 @@ test('balance lines read again replace the saved ones without repeats', () => {
 test('buttons that buy right away are recognized by their text', () => {
   for (const t of ['Buy now', ' Buy\n Now ', 'Buy Now with 1-Click', 'Buy now, Acme Soap 96 Pack', 'Buy it now']) assert.equal(L.isBuyNowLabel(t), true, t);
   for (const t of ['', null, 'Add to cart', 'Buy Again', 'Buy now, pay later', 'Auto buy when price drops', 'How to buy now']) assert.equal(L.isBuyNowLabel(t), false, String(t));
+  for (const t of ['Add to delivery', ' Add to\n Delivery ', 'Add to delivery, Acme Cat Food', 'Add to your next delivery', 'Add to delivery Thu, Dec 31']) assert.equal(L.isAddToDeliveryLabel(t), true, t);
+  for (const t of ['', null, 'Add to cart', 'FREE delivery Thu, Dec 31', 'Added to delivery', 'Add delivery instructions', 'Add to delivery instructions', 'Arrives with upcoming delivery', 'Buy now', 'How to add to delivery']) assert.equal(L.isAddToDeliveryLabel(t), false, String(t));
 });
 
 test('entries on the returns page are read, with where the money went', () => {

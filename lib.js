@@ -17,7 +17,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   const DEFAULT_SETTINGS = {
     strip: true,        // show the budget strip on Amazon pages
-    pause: true,        // pause at Buy Now and Proceed to checkout
+    pause: true,        // pause at Buy Now, Add to delivery and Proceed to checkout
     pauseMin: 15,       // only pause at or above this price, over budget or not
     pauseAt: 75,        // only pause once spending would reach this percent of the budget
     pauseSeconds: 10,   // wait before "Buy anyway" can be clicked
@@ -586,6 +586,13 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return t.length <= 300 && /^buy (it )?now\b(?!,? pay)/i.test(t);
   }
 
+  // Amazon's one-tap order: it goes into a delivery already on its way, with no checkout page.
+  // Not "FREE delivery", "Add delivery instructions" or "Added to delivery".
+  function isAddToDeliveryLabel(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    return t.length <= 300 && /^add to (your )?((next|upcoming) )?delivery\b(?! (instructions?|address|notes?|options?|preferences)\b)/i.test(t);
+  }
+
   // Whether a purchase would bring the month's spending to the given percent of the
   // budget or past it. Without a price, only what is already spent counts. Compared in
   // whole cents. At 0 percent every purchase does.
@@ -753,7 +760,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, withoutDoubles, refreshStartMonth, isReturnPending, returnsSummary,
     parseReturn, returnAmount, mergeReturns, applyReturns,
     asinFromUrl, itemAsin, nameMatches, matchItemPrices, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
-    isBuyNowLabel, reachesLimit, shouldPause, shortTitle, cleanTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
+    isBuyNowLabel, isAddToDeliveryLabel, reachesLimit, shouldPause, shortTitle, cleanTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, isReload, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();

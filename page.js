@@ -1,4 +1,4 @@
-// Runs on Amazon pages. Shows the budget strip and pauses purchases at Buy Now
+// Runs on Amazon pages. Shows the budget strip and pauses purchases at Buy Now, Add to delivery
 // and Proceed to checkout. If anything here fails, Amazon's own click goes through.
 
 (() => {
@@ -92,13 +92,18 @@
     return { asin, title, price, total: price === null ? null : price * qty };
   }
 
-  // The Buy Now button that was clicked, or null. Panels such as the one on Buy Again have
-  // their own buttons, so anything that works as a button and says "Buy now" counts.
+  const saysOn = n => [n.textContent, n.value, n.getAttribute('aria-label'), n.title];
+  const isDelivery = n => saysOn(n).some(L.isAddToDeliveryLabel);
+
+  // The button that was clicked, if it buys right away, or null. Panels such as the one on Buy
+  // Again have their own buttons, so anything that works as a button and says "Buy now" counts,
+  // and so does "Add to delivery".
   function findBuyNow(target) {
     const known = target.closest?.(BUY_NOW);
     if (known) return known;
     for (let n = target.closest?.(BUTTONS); n; n = n.parentElement?.closest(BUTTONS)) {
-      const says = [n.textContent, n.value, n.getAttribute('aria-label'), n.title].some(L.isBuyNowLabel);
+      if (isDelivery(n)) return n;
+      const says = saysOn(n).some(L.isBuyNowLabel);
       // Ads have "Buy now" links that only open another page. Let those through.
       const href = n.matches('a') && n.getAttribute('href');
       if (says) return href && !/^(#|javascript:)|buy-?now|checkout|\/buy\//i.test(href) ? null : n;
@@ -116,7 +121,18 @@
       /^\s*(\/|per\b)/i.test(p?.textContent.split(n.textContent)[1] || ''));
     // The panel on Buy Again also holds hidden prices, for ways to buy that are not chosen.
     const isShown = n => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== 'hidden';
-    const prices = box => [...box.querySelectorAll(LIVE_PRICE)].filter(n => isBefore(n) && isShown(n) && !isUnit(n) && priceIn(n) !== null);
+    // "Coupon price $10.51" counts only once its box is ticked.
+    const isCoupon = n => {
+      let coupon = false;
+      for (let p = n.parentElement; p && p.querySelectorAll(LIVE_PRICE).length === 1; p = p.parentElement) {
+        coupon ||= /\bcoupon( price)?:?\s*$/i.test(p.textContent.split(n.textContent)[0]);
+        if (coupon && p.querySelector('input[type="checkbox"]:checked')) return false;
+      }
+      return coupon;
+    };
+    const prices = box => [...box.querySelectorAll(LIVE_PRICE)].filter(n => isBefore(n) && isShown(n) && !isUnit(n) && !isCoupon(n) && priceIn(n) !== null);
+    // Another product's button: the prices around it are not only about this one.
+    const isOther = n => !n.contains(button) && !button.contains(n) && isShown(n) && isDelivery(n) === isDelivery(button) && !!findBuyNow(n);
 
     const above = [];
     for (let n = button.parentElement; n && n !== document.body; n = n.parentElement) above.push(n);
@@ -124,8 +140,8 @@
     // page that adds no other prices, so a list of products is not mixed up.
     let box = above.find(n => n.matches('[role="dialog"], [aria-modal="true"]') || getComputedStyle(n).position === 'fixed');
     if (!box) {
-      const start = above.findIndex(n => n.querySelector(LIVE_PRICE));
-      if (start < 0) return { price: null, total: null, product: null };
+      const start = above.findIndex(n => [...n.querySelectorAll(LIVE_PRICE)].some(p => !isCoupon(p)));
+      if (start < 0 || [...above[start].querySelectorAll(BUTTONS)].some(isOther)) return { price: null, total: null, product: null };
       const count = n => n.querySelectorAll(LIVE_PRICE).length;
       box = above.slice(start).filter(n => count(n) === count(above[start])).pop();
     }
@@ -460,6 +476,7 @@
 
   document.addEventListener('click', e => {
     if (bypass || !state) return;
+    if (e.target.id === 'cartwatch-root') return; // the pause's own buttons
     try {
       // The first entry is the real target, also when Amazon wraps it in a web component.
       const target = e.composedPath()[0] || e.target;
@@ -474,7 +491,7 @@
         if (hold) markBought([product.asin]);
         return;
       }
-      openDialog({ kind: buy ? 'buy' : 'cart', product, items, amount, hold, button: buy || checkout });
+      openDialog({ kind: buy ? 'buy' : 'cart', delivery: !!buy && isDelivery(buy), product, items, amount, hold, button: buy || checkout });
       e.preventDefault();
       e.stopImmediatePropagation();
     } catch (err) {
@@ -490,7 +507,7 @@
     if (e.key === 'Escape') { e.stopPropagation(); closeDialog(); }
   }
 
-  function openDialog({ kind, product, items = [], amount, hold, button }) {
+  function openDialog({ kind, delivery, product, items = [], amount, hold, button }) {
     closeDialog();
     const s = state.summary;
     const month = new Date().toLocaleDateString(L.LOCALE, { month: 'long' });
@@ -510,6 +527,8 @@
         el('span', { class: after < 0 ? 'bad' : 'good' }, `${money(after)}${after < 0 ? ' over' : amount === null ? ' left' : ''}`),
         ` for ${month}.`));
     }
+
+    if (delivery) body.append(el('p', { class: 'note' }, '"Add to delivery" orders this right away. There is no checkout page.'));
 
     const last = product && L.lastPurchase(state.orders, product.asin);
     const bought = last && ['You already bought this on ', el('strong', {}, prettyDate(last.date)), '.'];
@@ -553,7 +572,7 @@
         markBought(product ? [product.asin] : items.map(i => i.asin));
         closeDialog();
         replay(button);
-      } }, kind === 'cart' ? 'Continue to checkout' : 'Buy anyway');
+      } }, kind === 'cart' ? 'Continue to checkout' : delivery ? 'Add to delivery anyway' : 'Buy anyway');
       // A bare countdown looks like it will continue by itself, so say that it won't.
       const wait = el('p', { class: 'wait' });
       const tick = () => {

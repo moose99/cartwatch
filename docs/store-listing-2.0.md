@@ -16,7 +16,7 @@ Spending more on Amazon than you meant to? CartWatch shows what's left in your m
 
 STOP IMPULSE BUYS
 • See your budget on every Amazon page
-• When a larger purchase brings you close to your budget, or over it, Buy Now and Proceed to checkout pause first and show what it does to your month
+• When a larger purchase brings you close to your budget, or over it, Buy Now, Add to delivery and Proceed to checkout pause first and show what it does to your month
 • Not sure? Add the item to Buy later, with a reminder in 2 days, 1 week, 2 weeks or 1 month, or none
 • On that date, CartWatch asks if you still want it and checks whether the price changed
 • See how much money you kept by not buying

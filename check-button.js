@@ -1,4 +1,4 @@
-// Local copies only. Answers "Check a Buy now button" (see check-window.js): describes how
+// Local copies only. Answers "Check a buy button" (see check-window.js): describes how
 // Amazon built the button under the pointer, and what CartWatch would do if it were
 // clicked. It never clicks, and it stops clicks while it is waiting. The report has the
 // page's building blocks only: no names, products, prices, codes or full addresses.
@@ -30,9 +30,11 @@
     if (others.length) parts.push(`also has: ${others.join(' ')}`);
     if (getComputedStyle(n).position === 'fixed') parts.push('[fixed]');
     if (n.matches(':modal')) parts.push('[on top of everything]');
-    const says = [['text', n.textContent], ['value', n.value], ['label', n.getAttribute('aria-label')], ['title', n.getAttribute('title')]]
-      .filter(([, t]) => L.isBuyNowLabel(t)).map(([k]) => k);
-    if (says.length) parts.push(`[says Buy now: ${says.join(', ')}]`);
+    const says = [['text', n.textContent], ['value', n.value], ['label', n.getAttribute('aria-label')], ['title', n.getAttribute('title')]];
+    for (const [name, is] of [['Buy now', L.isBuyNowLabel], ['Add to delivery', L.isAddToDeliveryLabel]]) {
+      const where = says.filter(([, t]) => is(t)).map(([k]) => k);
+      if (where.length) parts.push(`[says ${name}: ${where.join(', ')}]`);
+    }
     return parts.join(' ');
   }
 
@@ -84,7 +86,7 @@
     // What the pause itself would do with a click here.
     try {
       const button = R.findBuyNow(seen.target);
-      out.push(`Recognized as Buy now: ${button ? 'yes' : 'NO'}`);
+      out.push(`Recognized as Buy now or Add to delivery: ${button ? 'yes' : 'NO'}`);
       if (button && s) {
         const { product, amount } = R.readPurchase(button);
         price = amount === null ? null : L.fmtMoney(L.ORIGINS[location.origin].symbol, amount);
