@@ -596,9 +596,20 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   }
 
   // days: when to remind, or null for no reminder.
+  // The cart can hold a name twice, the second time cut short, with "Opens in a new tab"
+  // after it for screen readers. Returns the name once, with nothing added.
+  function cleanTitle(title) {
+    const t = String(title || '').replace(/\s+/g, ' ').replace(/\s*Opens in a new (?:tab|window)\.?\s*$/i, '').trim();
+    for (let i = t.indexOf(t.slice(0, 8), 8); i > 0; i = t.indexOf(t.slice(0, 8), i + 1)) {
+      const once = t.slice(0, i).trim(), again = t.slice(i).replace(/\s*(?:…|\.{3})$/, '').trim();
+      if (again.length * 2 >= Math.min(once.length, 60) && once.startsWith(again)) return once;
+    }
+    return t;
+  }
+
   function makeHold({ asin, title, price, symbol, origin, days }, now = Date.now()) {
     return {
-      id: `${asin}_${now}`, asin, title, price: price ?? null, symbol, origin,
+      id: `${asin}_${now}`, asin, title: cleanTitle(title), price: price ?? null, symbol, origin,
       url: `${origin}/dp/${asin}`,
       addedAt: now, dueAt: days === null ? null : now + days * DAY,
       status: 'waiting', // waiting | due | bought | skipped
@@ -733,7 +744,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, withoutDoubles, refreshStartMonth, isReturnPending, returnsSummary,
     parseReturn, returnAmount, mergeReturns, applyReturns,
     asinFromUrl, nameMatches, matchItemPrices, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
-    isBuyNowLabel, reachesLimit, shouldPause, shortTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
+    isBuyNowLabel, reachesLimit, shouldPause, shortTitle, cleanTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
     categorize, isReload, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();

@@ -461,3 +461,12 @@ test('item prices are matched to the names in an order, and never guessed', () =
   assert.deepEqual(match(['Acme Protein Bars, Caramel, 12...', 'Acme Mug'], [i('Acme Protein Bars, Caramel, 12 Count', 20), i('Acme Mug, Blue', 7)]), [20, null]);
   assert.deepEqual(match(['Acme Lamp'], undefined), [null]);
 });
+
+test('cleanTitle: a name from the cart is kept once', () => {
+  const name = 'Acme Salmon Variety Pack Wet Cat Food, 4 oz, 12-Pack | 24 single servings, with gravy, made with care';
+  assert.equal(L.cleanTitle(`${name}${name.slice(0, 80)}...\n\n\n          \n   Opens in a new tab`), name);
+  assert.equal(L.cleanTitle(`${name} ${name}`), name);
+  assert.equal(L.cleanTitle('Acme Lamp ShadeAcme Lamp Sh…'), 'Acme Lamp Shade');
+  for (const t of [name, 'Acme Tea', 'Acme Tea Set with Acme Tea Pot', '', 'Tea']) assert.equal(L.cleanTitle(t), t);
+  assert.equal(L.cleanTitle(null), '');
+});

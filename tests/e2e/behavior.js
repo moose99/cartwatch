@@ -79,7 +79,7 @@ const srv = https
     if (['/cart', '/cart/smart-wagon', '/gp/cart/view.html'].includes(u.pathname))
       return page(
         (cart === 'full'
-          ? `<div data-asin="B0CARTAAA1" data-itemtype="active" data-price="99.99" data-quantity="1"><span class="sc-product-title">Acme Whey Protein, Unflavored, 5 lb</span></div><div data-asin="B0CARTBBB2" data-itemtype="active" data-price="24.50" data-quantity="2"><span class="sc-product-title">Pure Maple Syrup, 32 oz</span></div><div data-asin="B0SAVED003" data-itemtype="saved" data-price="5"><span class="sc-product-title">Saved thing</span></div>`
+          ? `<div data-asin="B0CARTAAA1" data-itemtype="active" data-price="99.99" data-quantity="1"><span class="sc-product-title">Acme Whey Protein, Unflavored, 5 lb</span></div><div data-asin="B0CARTBBB2" data-itemtype="active" data-price="24.50" data-quantity="2"><span class="sc-product-title"><span class="a-truncate"><span class="a-truncate-full">Pure Maple Syrup, 32 oz</span><span class="a-truncate-cut">Pure Maple Syr...</span></span>   <span>Opens in a new tab</span></span></div><div data-asin="B0SAVED003" data-itemtype="saved" data-price="5"><span class="sc-product-title">Saved thing</span></div>`
           : '') +
           `<div class="side"><div>Subtotal (3 items): <span class="a-price"><span class="a-offscreen">$148.99</span><span aria-hidden="true">$148<sup>99</sup></span></span></div><form action="/checkout"><input name="proceedToRetailCheckout" type="submit" value="Proceed to checkout"></form></div>`,
       );

@@ -952,6 +952,14 @@ async function patchHold(id, patch) {
   await chrome.storage.local.set({ holds: holds.map(h => (h.id === id ? { ...h, ...patch } : h)) });
 }
 
+// Names saved from the cart by earlier versions could hold the same name twice.
+async function tidyHoldNames() {
+  const { holds } = await chrome.storage.local.get({ holds: [] });
+  if (holds.some(h => h.title !== L.cleanTitle(h.title))) {
+    await chrome.storage.local.set({ holds: holds.map(h => ({ ...h, title: L.cleanTitle(h.title) })) });
+  }
+}
+
 async function checkHolds() {
   const { holds } = await chrome.storage.local.get({ holds: [] });
   updateBadge(holds);
@@ -1000,7 +1008,7 @@ async function afterUpdate(previousVersion) {
 }
 chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
   if (reason === 'update') afterUpdate(previousVersion).catch(console.error);
-  checkHolds().catch(console.error);
+  tidyHoldNames().then(checkHolds).catch(console.error);
 });
 
 // Last, and guarded, so a cosmetic problem can never stop the extension working.

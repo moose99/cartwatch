@@ -188,7 +188,8 @@
     const seen = new Set();
     return [...document.querySelectorAll('[data-asin][data-itemtype="active"]')].flatMap(n => {
       const asin = n.dataset.asin;
-      const title = (n.querySelector('.sc-product-title .a-truncate-full, .sc-product-title') || {}).textContent?.trim()
+      const name = n.querySelector('.sc-product-title');
+      const title = L.cleanTitle((name?.querySelector('.a-truncate-full') || name)?.textContent)
         || n.querySelector('img[alt]')?.alt.trim();
       if (!asin || !title || seen.has(asin) || n.dataset.isselected === '0') return [];
       seen.add(asin);

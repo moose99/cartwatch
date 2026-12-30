@@ -106,6 +106,13 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   assert.equal(await notify.isChecked(), true);
   await flip(true, false);
   console.log('ok the notification switch turns on, off, and back to off when Chrome is told no');
+  // A name an earlier version saved twice over is put right when CartWatch is updated.
+  const tidied = await sw.evaluate(async h => {
+    await chrome.storage.local.set({ holds: [h] });
+    await tidyHoldNames();
+    return (await chrome.storage.local.get('holds')).holds[0];
+  }, { ...h('x', 9), title: 'Acme Dog Food, 12-PackAcme Dog Food, 12...\n\n\n      Opens in a new tab' });
+  assert.equal(tidied.title, 'Acme Dog Food, 12-Pack');
   // Saved without a reminder: never comes due, and nothing on the row asks for one.
   await p.keyboard.press('Escape');
   const { priceNow, ...one } = left[0];
