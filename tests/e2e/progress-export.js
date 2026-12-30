@@ -79,7 +79,8 @@ https
   assert.equal(await p.textContent('#scan-label'), `Update ${month}`);
   assert(await p.isVisible('#scan-btn .icon'));
   await p.click('[data-tab=prices]');
-  await p.click('[data-scan-months="12"]');
+  await p.click('#tab-prices [data-months="12"]');
+  await p.click('#scan-btn');
   const s = (await watch()).filter(x => x[0].startsWith('Month'));
   console.log('12 months:', [...new Set(s.map(x => x[0]))].join(', '));
   assert(s.length && s.every(x => x[0].endsWith(' of 12')), 'counts 12 months, this one included');

@@ -137,8 +137,15 @@
   <!-- Prices -->
   <main id="tab-prices" class="tab-content" style="display:none">
     <header class="head">
-      <h1 class="headline headline-m">Price check</h1>
-      <p class="sub">Items you frequently purchase.</p>
+      <div class="head-row head-row-title">
+        <h1 class="headline headline-m">Price check</h1>
+        <div class="range" role="group" aria-label="Period">
+          <button class="range-btn" data-months="3" aria-pressed="false">3</button>
+          <button class="range-btn range-active" data-months="6" aria-pressed="true">6 months</button>
+          <button class="range-btn" data-months="12" aria-pressed="false">12</button>
+        </div>
+      </div>
+      <p id="prices-sub" class="sub"></p>
       <label class="search" data-icon="search" data-size="16">
         <input type="search" id="prices-search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
       </label>
@@ -172,12 +179,6 @@
     <p id="scan-progress" class="scan-note" role="status" style="display:none"></p>
     <div class="footer-row">
       <button id="scan-btn" class="scan-btn" data-icon="refresh" data-size="17"><span id="scan-label">Update</span></button>
-      <div id="prices-scan" class="scan-last" role="group" aria-label="Scan last">
-        <span>Scan last</span>
-        <button data-scan-months="3" aria-label="Scan last 3 months">3 months</button>
-        <button data-scan-months="6" aria-label="Scan last 6 months">6 months</button>
-        <button data-scan-months="12" aria-label="Scan last 12 months">12 months</button>
-      </div>
       <span id="last-scan" class="last-scan"></span>
       <a class="foot-icon foot-coffee" href="https://buymeacoffee.com/mthamer" target="_blank" rel="noopener" aria-label="Buy me a coffee" title="Buy me a coffee" data-icon="cup" data-size="20"></a>
       <button id="settings-btn" class="foot-icon" aria-label="Settings" title="Settings" data-icon="sliders" data-size="20"></button>
@@ -283,11 +284,19 @@
       <header class="modal-head"><h1>About CartWatch</h1><button class="nav-btn overlay-close" aria-label="Close" data-icon="close" data-size="17"></button></header>
       <div class="modal-body help-body">
         <h3>What is CartWatch?</h3>
-        <p>CartWatch tracks your Amazon order history and shows you how much you've spent each month against a monthly budget you set.</p>
+        <p>CartWatch helps you keep track of your Amazon spending and stop impulse purchases. With it, you can:</p>
+        <ul>
+          <li>Check your spending each month against a budget you set</li>
+          <li>Monitor trends over the last 3, 6 or 12 months</li>
+          <li>Pause buying when you get close to your budget</li>
+          <li>Add items to your <strong>Buy later</strong> list, with a reminder if you want one</li>
+          <li>Track returns and spot missing refunds</li>
+          <li>Check price changes on frequent purchases</li>
+        </ul>
 
         <h3>How to use it</h3>
         <ol>
-          <li>Set a monthly budget with the <strong>Budget</strong> button at the top.</li>
+          <li>Set a monthly budget at the top of the <strong>Orders</strong> tab. Click it there to change it.</li>
           <li>Click the <strong>Update</strong> button at the bottom to read your Amazon orders. It says which month or months it will read. The first time you open CartWatch, this starts by itself. Make sure you're logged in to Amazon first.</li>
           <li>Use the <strong>&lsaquo; &rsaquo;</strong> arrows to browse previous months.</li>
           <li>Use the menus above the order list to pick people, or to hide orders that were cancelled or refunded to your card.</li>
@@ -312,10 +321,11 @@
           <li>CartWatch works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.</li>
         </ol>
 
-        <h3>Returns, prices and export</h3>
+        <h3>Trends, returns, prices and export</h3>
         <ol>
+          <li><strong>Trends</strong> shows your average spending a month, a graph, and the total for each month. With a budget, it also shows how far over or under you were. Choose 3, 6 or 12 months at the top. This month isn't included, because it isn't over yet. Click a month in the table to see its orders.</li>
           <li><strong>Returns</strong> lists returns still waiting for a refund, and the refunds you got. <strong>Update returns</strong> reads your last 3 months from Amazon's Your Returns page. Refunds older than that stay listed once they have been read.</li>
-          <li><strong>Prices</strong> shows items you buy repeatedly, including Subscribe &amp; Save, with a small graph of what you paid each time. <strong>Scan last 3, 6 or 12 months</strong>, at the bottom, reads the orders to look through. This month counts as one of them. Only orders with a single item are compared. Items whose price barely changed are at the end, behind <strong>Show them</strong>. Jumps that look too big to be real are set aside for you to review.</li>
+          <li><strong>Prices</strong> shows items you buy repeatedly, including Subscribe &amp; Save, with a small graph of what you paid each time. Choose 3, 6 or 12 months at the top, this month included. The <strong>Update</strong> button at the bottom reads the orders for those months. Only orders with a single item are compared. Items whose price barely changed are at the end, behind <strong>Show them</strong>. Jumps that look too big to be real are set aside for you to review.</li>
           <li><strong>Export orders</strong>, in the menu at the bottom right, saves or copies your orders for a spreadsheet or your tax records.</li>
         </ol>
 

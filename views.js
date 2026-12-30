@@ -4,7 +4,7 @@
 globalThis.CartWatchViews = (() => {
   const L = globalThis.CartWatchLib;
   const $ = id => document.getElementById(id);
-  let requestScan = () => {}, isScanning = () => false;
+  let requestScan = () => {}, isScanning = () => false, onRange = () => {};
   let checking = new Set();
 
   const UI = globalThis.CartWatchUI;
@@ -268,12 +268,15 @@ globalThis.CartWatchViews = (() => {
   }
 
   const excludedPrices = new Set(); // ship-to names the user has unticked
+  let pricesRange = 6; // how many months to compare, this one included
   let showStill = false; // showing the items whose price barely moved
   let reviewing = false; // showing the set-aside items instead of the regular ones
 
   async function renderPrices() {
     const { orders, subs, origin, symbol, completedMonths } = await getData();
-    const all = L.repeatItems(filterByPerson('prices', orders, excludedPrices, renderPrices), subs);
+    const months = pricesRange, start = L.offsetMonth(thisMonth(), 1 - months);
+    const inRange = Object.entries(filterByPerson('prices', orders, excludedPrices, renderPrices)).filter(([, o]) => o.date?.slice(0, 7) >= start);
+    const all = L.repeatItems(Object.fromEntries(inRange), subs);
     const { regular, setAside } = L.splitUnlikely(all);
     if (!setAside.length) reviewing = false;
     const moved = regular.filter(L.priceMoved);
@@ -300,24 +303,23 @@ globalThis.CartWatchViews = (() => {
     $('prices-still-btn').setAttribute('aria-expanded', String(showStill));
     $('prices-still').replaceChildren(...(foot && showStill ? stillItems.map(i => priceRow(i, origin, symbol)) : []));
 
-    // What to say when there is nothing to compare depends on how far back has been read.
-    const haveRead = months => {
-      for (let i = 1; i < months; i++) {
-        const m = L.offsetMonth(thisMonth(), -i);
-        if (!L.monthIsCovered(m, completedMonths[L.monthKey(origin, m)])) return false;
-      }
-      return true;
-    };
-    const nothing = isScanning() ? 'Reading your orders. Things you bought more than once will show up here.'
-      : haveRead(12) ? 'Nothing to compare in the last 12 months. CartWatch looks for items you bought more than once, each time in an order of its own.'
-      : haveRead(6) ? 'Nothing bought more than once in the last 6 months. Click 12 months below to look further back.'
-      : haveRead(3) ? 'Nothing bought more than once in the last 3 months. Click 6 months or 12 months below to look further back.'
-      : 'See if prices went up on things you buy again and again. Choose how far back to scan below. The first scan can take a few minutes.';
+    // Earlier months in the period that were never read. As on Trends, orders count as read.
+    let unread = 0;
+    for (let i = 1; i < months; i++) {
+      const m = L.offsetMonth(thisMonth(), -i);
+      if (!L.monthIsCovered(m, completedMonths[L.monthKey(origin, m)]) && !Object.values(orders).some(o => o.date?.startsWith(m))) unread++;
+    }
     const none = !regular.length && !setAside.length;
+    $('prices-sub').textContent = `Items you frequently purchase.${unread && !none ? ` ${unread} ${unread === 1 ? "month hasn't" : "months haven't"} been scanned.` : ''}`;
+    const nothing = isScanning() ? 'Reading your orders. Things you bought more than once will show up here.'
+      : unread ? `See if prices went up on things you buy again and again. Click "Update ${months} months" below to read your orders. The first time can take a few minutes.`
+      : months === 12 ? 'Nothing to compare in the last 12 months. CartWatch looks for items you bought more than once, each time in an order of its own.'
+      : `Nothing bought more than once in the last ${months} months. Choose ${months === 3 ? '6 or 12' : '12'} months above to look further back.`;
     const empty = none && !query.trim() && excludedPrices.size ? 'Nothing bought more than once by the people you picked.'
       : none && !query.trim() ? nothing
-      : subsOnly && !all.some(i => i.subscribed) ? 'No Subscribe & Save items found yet. Scan the last 12 months, or turn this filter off and mark items yourself.'
+      : subsOnly && !all.some(i => i.subscribed) ? `No Subscribe & Save items found in the last ${months} months. ${months < 12 ? 'Choose more months above, or turn' : 'Turn'} this filter off and mark items yourself.`
       : !query.trim() && !reviewing && still ? 'No real price changes on these items.'
+      : query.trim() ? `No items match in the last ${months} months.`
       : 'No items match.';
     $('prices-list').replaceChildren(...(items.length ? items.map(i => priceRow(i, origin, symbol)) : [el('li', { class: 'empty' }, empty)]));
     $('subs-link').href = `${origin}/auto-deliveries`;
@@ -458,7 +460,7 @@ globalThis.CartWatchViews = (() => {
   // --- Setup ---
 
   function init(opts) {
-    ({ requestScan, isScanning } = opts);
+    ({ requestScan, isScanning, onRange } = opts);
     initExport();
     initSettings();
     $('reread-btn').addEventListener('click', readEverything);
@@ -474,10 +476,7 @@ globalThis.CartWatchViews = (() => {
     $('holds-search').addEventListener('input', renderHolds);
     $('returns-search').addEventListener('input', renderReturns);
     $('prices-review').addEventListener('click', () => { reviewing = !reviewing; renderPrices(); });
-    // This month counts as one of them.
-    for (const b of document.querySelectorAll('[data-scan-months]')) b.addEventListener('click', () => {
-      requestScan({ startMonth: L.offsetMonth(thisMonth(), 1 - b.dataset.scanMonths), targetMonth: thisMonth(), force: true });
-    });
+    UI.wireRange($('tab-prices'), months => { pricesRange = months; onRange(); renderPrices(); });
   }
 
   // What the Update button should read while one of these tabs is open.
@@ -487,10 +486,11 @@ globalThis.CartWatchViews = (() => {
       const start = L.refreshStartMonth(orders), recent = L.offsetMonth(thisMonth(), -2);
       return { returns: true, startMonth: start < recent ? start : recent, targetMonth: thisMonth() };
     }
-    return { startMonth: thisMonth(), targetMonth: thisMonth() };
+    // The newest prices matter most here, so this month counts as one of them.
+    return { startMonth: tab === 'prices' ? L.offsetMonth(thisMonth(), 1 - pricesRange) : thisMonth(), targetMonth: thisMonth() };
   }
 
   const views = { holds: renderHolds, returns: renderReturns, prices: renderPrices };
   const render = tab => views[tab]?.();
-  return { init, render, scanRange, tabs: Object.keys(views) };
+  return { init, render, scanRange, pricesRange: () => pricesRange, tabs: Object.keys(views) };
 })();

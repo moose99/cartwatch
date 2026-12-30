@@ -74,6 +74,7 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
   await p.waitForFunction(() => document.querySelector('#holds-summary').textContent === 'You decided not to buy 1 item.');
   console.log("ok Remove takes it off the list and adds up the money kept");
   await p.click('[data-tab=prices]');
+  await p.click('#tab-prices [data-months="12"]');
   await p.waitForTimeout(200);
   assert(await p.locator('#prices-people-btn').isHidden());
   console.log('ok one buyer: no people filter;', await p.getAttribute('.price-chart', 'aria-label'));

@@ -73,6 +73,19 @@ globalThis.CartWatchUI = (() => {
     return svg;
   }
 
+  // The switch between 3, 6 and 12 months at the top of a tab.
+  function wireRange(tab, onChange) {
+    const buttons = [...tab.querySelectorAll('.range-btn')];
+    for (const btn of buttons) btn.addEventListener('click', () => {
+      for (const b of buttons) {
+        b.classList.toggle('range-active', b === btn);
+        b.setAttribute('aria-pressed', b === btn);
+        b.textContent = b === btn ? `${b.dataset.months} months` : b.dataset.months;
+      }
+      onChange(Number(btn.dataset.months));
+    });
+  }
+
   // The actions under a row. They look the same on every tab.
   const extLink = (href, glyph, text) => el('a', { href, target: '_blank', rel: 'noopener', class: 'text-btn' }, icon(glyph, 15), text);
   const rowLinks = (...links) => el('div', { class: 'row-links' }, ...links);
@@ -166,5 +179,5 @@ globalThis.CartWatchUI = (() => {
     document.querySelectorAll('[data-icon]').forEach(n => n.prepend(icon(n.dataset.icon, Number(n.dataset.size) || 18)));
   }
 
-  return { el, icon, extLink, rowLinks, openOrder, openItem, categoryTile, budgetBar, wireMenu, closeMenu, fillChecks, chipLabel, peopleLabel, placeIcons };
+  return { el, icon, extLink, rowLinks, openOrder, openItem, categoryTile, budgetBar, wireMenu, closeMenu, wireRange, fillChecks, chipLabel, peopleLabel, placeIcons };
 })();

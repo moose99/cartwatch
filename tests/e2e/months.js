@@ -116,8 +116,9 @@ const order = (month, amount, title, x = {}) => ({ id: `111-${++n}`, date: `${ym
   assert.deepEqual(await p.locator('#returns-list .entry').first().locator('.row-links > *').allInnerTexts(), ['Open Order']); // no product link was saved
   await shot('returns');
   await p.click('[data-tab=prices]');
-  assert(await p.isHidden('#scan-btn'));
-  assert.deepEqual(await p.locator('#prices-scan button').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label'))), ['Scan last 3 months', 'Scan last 6 months', 'Scan last 12 months']);
+  const range = n => `#tab-prices [data-months="${n}"]`;
+  assert.equal(await label(), 'Update 6 months'); // its own choice, not the one made on Trends
+  assert.deepEqual(await p.locator('#tab-prices .range-btn').allInnerTexts(), ['3', '6 months', '12']);
   await p.waitForSelector('#prices-list .price');
   assert.deepEqual(await p.locator('#prices-list .item-name').allInnerTexts(), ['Acme Tea']);
   assert(await p.isHidden('#prices-aside'));
@@ -126,14 +127,28 @@ const order = (month, amount, title, x = {}) => ({ id: `111-${++n}`, date: `${ym
   assert.equal(await p.locator('#prices-list .sub-toggle').count(), 0);
   ok('the button names what it reads, and gift cards show in Prices only when searched for');
 
-  // The three buttons: what each one reads, and what an empty tab says before and after.
+  // The switch sets the months the list covers and the ones the button reads, this month included.
   await p.fill('#prices-search', '');
+  const all = (await sw.evaluate(() => chrome.storage.local.get('orders'))).orders, sample = Object.values(all)[0];
+  const buy = (m, amount) => ({ ...sample, id: `mug-${m}`, date: `${ym(m)}-01`, amount, refundedAmount: 0, status: 'delivered', shipTo: undefined, productName: 'Acme Mug', productNames: ['Acme Mug'], asins: ['B0ACMEMUG1'], itemAsins: ['B0ACMEMUG1'] });
+  const mugs = [[0, 18], [2, 16], [3, 14], [5, 12], [6, 10], [11, 8], [12, 6]].map(a => buy(...a));
+  await set({ orders: Object.fromEntries(mugs.map(o => [o.id, o])), completedMonths: {} });
   await sw.evaluate(() => { globalThis.asked = []; beginScan = async (...a) => { asked.push(a.slice(1, 3)); }; });
-  for (const n of [3, 6, 12]) {
-    await p.click(`[data-scan-months="${n}"]`);
+  for (const [n, count, first, gap] of [[3, 2, '$16.00', '1 month hasn\'t'], [6, 4, '$12.00', '2 months haven\'t'], [12, 6, '$8.00', '6 months haven\'t']]) {
+    await p.click(range(n));
+    await p.waitForFunction(c => document.querySelector('#prices-list').innerText.includes(`Bought ${c} times`), count);
+    assert.equal(await p.locator('#prices-list .price-end strong').first().innerText(), first);
+    assert.equal(await text('#prices-sub'), `Items you frequently purchase. ${gap} been scanned.`);
+    assert.equal(await label(), `Update ${n} months`);
+    await p.click('#scan-btn');
     await p.waitForTimeout(200);
   }
   assert.deepEqual(await sw.evaluate(() => asked), [[ym(0), ym(2)], [ym(0), ym(5)], [ym(0), ym(11)]]);
+  assert.equal(await p.innerText('#tab-prices .range-active'), '12 months');
+  await p.click('[data-tab=trends]');
+  assert.equal(await label(), 'Update 6 months');
+  await p.click('[data-tab=prices]');
+  assert.equal(await label(), 'Update 12 months');
   await p.mouse.move(200, 480);
   await p.setViewportSize({ width: 404, height: 680 });
   await p.waitForTimeout(100);
@@ -143,28 +158,30 @@ const order = (month, amount, title, x = {}) => ({ id: `111-${++n}`, date: `${ym
     await p.waitForFunction(re => new RegExp(re).test(document.querySelector('#prices-list').innerText), re);
     await shot('prices-empty-' + n);
   };
-  await empty(1, 'Choose how far back to scan');
-  await empty(3, 'last 3 months. Click 6 months or 12 months');
-  await empty(6, 'last 6 months. Click 12 months');
+  await empty(1, 'Click "Update 12 months" below to read your orders');
   await empty(12, 'Nothing to compare in the last 12 months');
-  // While scanning, one button takes the row. Everything fits in a narrow window too.
+  await p.click(range(6));
+  await empty(5, 'Click "Update 6 months" below');
+  await empty(6, 'last 6 months. Choose 12 months above');
+  await p.click(range(3));
+  await empty(3, 'last 3 months. Choose 6 or 12 months above');
+  assert.equal(await text('#prices-sub'), 'Items you frequently purchase.');
+  // Everything fits in a narrow window too.
   await set({ scanStatus: { scanning: true, startedAt: Date.now(), monthFound: 12, currentScanMonth: ym(3), targetMonth: ym(0), startMonth: ym(5), progress: { month: 4, of: 6, pct: 50 } } });
   await p.waitForFunction(() => document.querySelector('#scan-label').textContent === 'Month 4 of 6');
-  assert(await p.isHidden('#prices-scan'));
   assert.match(await text('#prices-list'), /^Reading your orders/);
   assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await shot('prices-scanning');
   await set({ scanStatus: null });
-  await p.waitForSelector('#prices-scan', { state: 'visible' });
+  await p.waitForFunction(() => document.querySelector('#scan-label').textContent === 'Update 3 months');
   await p.setViewportSize({ width: 320, height: 680 });
   await p.waitForTimeout(100);
   await shot('prices-narrow');
-  assert(await p.evaluate(() => [...document.querySelectorAll('.scan-last button')].every(b => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth)));
+  assert(await p.evaluate(() => [...document.querySelectorAll('#tab-prices .range-btn, #scan-btn')].every(b => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth)));
 
   await p.click('[data-tab=orders]');
-  assert(await p.isHidden('#prices-scan'));
   assert.equal(await label(), `Update ${name(1)}`); // the month being looked at
-  ok('Prices: Scan last 3, 6 or 12 months, and an empty tab says what to click');
+  ok('Prices: 3, 6 or 12 months sets the list and the button, and an empty tab says what to click');
 
   console.log('errors:', errs.length ? errs : 'none');
   await c.close();

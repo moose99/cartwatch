@@ -113,21 +113,11 @@
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  CartWatchViews.init({ requestScan: startScan, isScanning: () => !!scanning });
+  CartWatchViews.init({ requestScan: startScan, isScanning: () => !!scanning, onRange: labelScanButton });
   // The background asks for a tab when a reminder is clicked.
   chrome.runtime.onMessage.addListener(msg => { if (msg.type === 'showTab') switchTab(msg.tab); });
 
-  document.querySelectorAll('.range-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      trendsRange = parseInt(btn.dataset.months, 10);
-      document.querySelectorAll('.range-btn').forEach(b => {
-        b.classList.toggle('range-active', b === btn);
-        b.setAttribute('aria-pressed', b === btn);
-        b.textContent = b === btn ? `${b.dataset.months} months` : b.dataset.months;
-      });
-      renderTrends();
-    });
-  });
+  UI.wireRange($('tab-trends'), months => { trendsRange = months; renderTrends(); });
 
   document.querySelectorAll('#tab-trends [data-sort]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -448,9 +438,8 @@
   // The button says what it will read, which depends on the tab.
   function labelScanButton() {
     $('footer').classList.toggle('no-scan', activeTab === 'holds');
-    $('footer').classList.toggle('scan-range', activeTab === 'prices');
     if (scanning) return;
-    const label = { orders: `Update ${shortMonth(viewMonth)}`, trends: `Update ${trendsRange} months`, returns: 'Update returns' }[activeTab];
+    const label = { orders: `Update ${shortMonth(viewMonth)}`, trends: `Update ${trendsRange} months`, returns: 'Update returns', prices: `Update ${CartWatchViews.pricesRange()} months` }[activeTab];
     $('scan-label').textContent = label || `Update ${shortMonth(currentYearMonth())}`;
   }
 

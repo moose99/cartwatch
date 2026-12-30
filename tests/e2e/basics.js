@@ -232,7 +232,8 @@ const srv = https
   await pop.screenshot({ path: OUT + '/6-returns.png' });
   ok('return from last month is waiting for refund');
   await pop.click('[data-tab=prices]');
-  await pop.click('[data-scan-months="12"]');
+  await pop.click('#tab-prices [data-months="12"]');
+  await pop.click('#scan-btn');
   await pop.waitForTimeout(1500);
   await idle();
   await pop.waitForTimeout(500);

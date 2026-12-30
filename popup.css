@@ -45,13 +45,14 @@ ul { list-style: none; }
 .head { background: var(--brand); color: #fff; padding: 14px 16px 18px; flex-shrink: 0; }
 .head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-height: 32px; }
 .headline { font-family: var(--display); font-weight: 700; line-height: 1.08; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.head-row-title { flex-wrap: wrap; margin-bottom: 0; }
 .headline-s { font-size: clamp(16px, 4.9vw, 20px); }
 .headline-l { font-size: clamp(30px, 9.5vw, 40px); }
 .headline-m { font-size: clamp(25px, 7.4vw, 31px); }
 .head > .headline:first-child { margin-top: 6px; }
 .sub-main strong { font: 700 20px/1.2 var(--display); color: #fff; }
 .sub-main strong.over { color: var(--over-on-brand); }
-.sub { margin-top: 5px; font-size: 14px; color: var(--muted-on-brand); }
+.sub { text-wrap: pretty; margin-top: 5px; font-size: 14px; color: var(--muted-on-brand); }
 .month-nav { display: flex; align-items: center; gap: 4px; margin-left: -8px; }
 .nav-btn { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: #fff; }
 .nav-btn .icon { stroke-width: 2.2; }
@@ -256,21 +257,6 @@ input::-webkit-inner-spin-button { appearance: none; }
 .scan-btn .icon { stroke: var(--accent); stroke-width: 2; }
 /* Holds don't come from a scan, so there is nothing to update there. */
 .no-scan .scan-btn, .no-scan .last-scan { visibility: hidden; }
-/* Prices compares months of orders, so it has three buttons, on a row of their own. While
-   scanning, the progress takes their place. */
-.scan-last { display: none; align-items: center; gap: 8px; flex: 0 0 100%; }
-.scan-last span { padding-right: 2px; font-weight: 600; white-space: nowrap; }
-.scan-last button { flex: 1; height: 40px; border-radius: 10px; background: var(--brand); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; }
-.scan-last button:hover { background: var(--brand-2); }
-.scan-range .footer-row { flex-wrap: wrap; padding-right: 16px; }
-.scan-range .footer-row > .menu-wrap { margin-right: -4px; }
-.scan-range .scan-btn { display: none; }
-.scan-range .scan-btn.scanning { display: flex; flex: 0 0 100%; }
-.scan-range .scan-btn:not(.scanning) + .scan-last { display: flex; }
-.scan-range .last-scan { padding-left: 0; }
-.scan-range .last-scan span { display: inline; }
-.scan-range .last-scan span + span::before { content: ' '; }
-.scan-range .scanning ~ .last-scan span + span::before { content: ', '; }
 /* While scanning, the button fills from left to right. Before there is progress to show, a
    light moves across it. */
 .scan-btn.scanning { position: relative; min-width: 148px; justify-content: center; padding: 0 12px; overflow: hidden; font-variant-numeric: tabular-nums; }
@@ -333,6 +319,7 @@ div.set-row { cursor: default; }
 .help-body h3:first-child { margin-top: 0; }
 .help-body p, .help-body li { color: #33443D; }
 .help-body ol { padding-left: 18px; list-style: decimal; }
+.help-body ul { padding-left: 18px; list-style: disc; }
 .help-body li { margin: 4px 0; }
 .help-divider { height: 1px; margin: 16px 0; background: var(--line); }
 .help-cta + .help-cta { margin-top: 14px; }
@@ -344,8 +331,6 @@ div.set-row { cursor: default; }
 @media (max-width: 385px) {
   .last-scan { visibility: hidden; height: 0; padding: 0; }
   .scan-btn { padding: 0 10px; gap: 6px; font-size: 13px; }
-  .scan-last { gap: 6px; }
-  .scan-last button { font-size: 13px; }
   .pill .icon-thin { display: none; }
   .chart-12 .chart-names span:nth-child(odd) { visibility: hidden; }
   .chart-12 .chart-names span { overflow: visible; white-space: nowrap; }
