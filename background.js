@@ -179,6 +179,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       chrome.storage.local.set({ scanStatus: runningStatus() });
     }
   }
+  if (msg.type === 'wait') { // the scan tab's own timers are slowed down, see content.js
+    setTimeout(sendResponse, Math.min(msg.ms, 1000));
+    return true;
+  }
   if (msg.type === 'clearData') {
     clearData().then(() => sendResponse({ ok: true }), e => { console.error(e); sendResponse({ ok: false }); });
     return true;

@@ -56,7 +56,7 @@ const srv = https
       .join('');
     const send = () =>
       r.end(
-        `<!doctype html><select name="timeFilter"></select><span>${l.length} orders placed</span>${cards}<script>document.querySelectorAll('[data-late]').forEach((u,i)=>setTimeout(()=>u.innerHTML=u.dataset.late,900+i*250))</script>`,
+        `<!doctype html><select name="timeFilter"></select><span>${l.length} orders placed</span>${cards}<script>document.querySelectorAll('[data-late]').forEach((u,i)=>setTimeout(()=>u.innerHTML=u.dataset.late,900+i*250));${mode === 'names' ? `const t=[...document.querySelectorAll('.yohtmlc-product-title')].map(e=>[e,e.innerHTML]);t.forEach(([e])=>e.innerHTML='');setTimeout(()=>t.forEach(([e,h])=>e.innerHTML=h),500)` : ''}</script>`,
       );
     const Y = now.getFullYear();
     if (mode === 'hang1' && key === Y + '/10' && loads[key] === 1) return;
@@ -130,6 +130,13 @@ const srv = https
   }
   assert.equal(r.n, 90);
   assert.equal(r.done.length, 3);
+  // The date and total show first, and the product half a second later.
+  mode = 'names';
+  await clear();
+  r = await scan(YM(0), YM(0));
+  show('products fill in after the date and total', r);
+  assert.equal(r.n, 30);
+  assert(Object.values(r.orders).every(o => /^Thing /.test(o.productName)));
   mode = 'once';
   await clear();
   r = await scan(YM(2), YM(0));

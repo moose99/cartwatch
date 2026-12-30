@@ -46,20 +46,39 @@
     return Math.max(0, Math.min(10, (getTotalCount() || 0) - start));
   }
 
-  // Amazon fills in the orders one by one after the page loads. Wait until all of them
-  // are readable, or until nothing has changed for two seconds, but at most 8 seconds.
-  function waitForDecryptedOrders(callback) {
+  // Chrome lets a background tab's own timers run only once a second, which would add up over
+  // many pages. The extension's background is not slowed down, so it does the timing. The
+  // tab's own timer is there in case no answer comes.
+  function wait(ms) {
+    return new Promise(done => {
+      setTimeout(done, ms + 1000);
+      try {
+        chrome.runtime.sendMessage({ type: 'wait', ms }, () => { if (!chrome.runtime.lastError) done(); });
+      } catch (e) { /* the extension was reloaded */ }
+    });
+  }
+
+  // Amazon fills in the orders one by one after the page loads. Wait until all of them are
+  // readable and have stopped changing for a moment. An order without a product may still be
+  // filling in, so those get longer. If some never become readable, go on once nothing has
+  // changed for two seconds, but wait at most 8 seconds.
+  async function waitForDecryptedOrders(callback) {
     const start = Date.now();
-    let seen = '', changedAt = start;
-    function check() {
+    let seen = '', changedAt = start, allSince = null;
+    for (;;) {
       const cards = orderCards(), now = Date.now();
       const ready = cards.filter(c => c.querySelector('li.order-header__header-list-item')).length;
-      if (`${ready}/${cards.length}` !== seen) { seen = `${ready}/${cards.length}`; changedAt = now; }
+      const look = `${ready}/${cards.length}/${cards.map(c => c.textContent.length)}`;
+      if (look !== seen) { seen = look; changedAt = now; }
       const all = ready > 0 && ready === cards.length && ready >= expectedCards();
-      if (all || (ready > 0 && now - changedAt > 2000) || now - start > 8000) { callback(); return; }
-      setTimeout(check, 300);
+      allSince = all ? allSince ?? now : null;
+      const named = cards.every(c => c.querySelector('.yohtmlc-product-title a, a[href*="/dp/"], a[href*="/gp/product/"]'));
+      const quiet = now - changedAt;
+      if (all && (quiet >= (named ? 300 : 1000) || now - allSince > 2000)) break;
+      if ((ready > 0 && quiet > 2000) || now - start > 8000) break;
+      await wait(100);
     }
-    setTimeout(check, 600);
+    callback();
   }
 
   // Tells a year with no orders from some other page, such as "confirm you're human".
