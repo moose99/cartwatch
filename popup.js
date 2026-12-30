@@ -417,7 +417,7 @@
         step ? (status.pages ? `${status.pages} ${status.pages === 1 ? 'page' : 'pages'} checked` : '') : `${status.monthFound || 0} found`);
       return;
     }
-    $('last-scan').title = status?.pages ? `Read ${status.pages} ${status.pages === 1 ? 'page' : 'pages'} in ${status.seconds} seconds. Slowest page: ${status.slowest} seconds. Loaded again: ${status.reloads}.` : '';
+    $('last-scan').title = status?.pages ? `Read ${status.pages} ${status.pages === 1 ? 'page' : 'pages'} in ${status.seconds} seconds${status.loading ? `, ${status.loading} of them waiting for Amazon to load` : ''}. Slowest page: ${status.slowest} seconds. Loaded again: ${status.reloads}.` : '';
     if (lastScanTs) {
       const at = new Date(lastScanTs), today = L.ymd(at) === L.ymd(new Date());
       lines(status?.upToDate ? 'Up to date' : 'Updated',

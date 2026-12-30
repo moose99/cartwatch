@@ -174,6 +174,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === 'pageLoaded' && scanState && sender.tab?.id === scanState.tabId) {
     armPageTimer(); // it loaded, so give it the full time again to show the orders
+    scanState.loadMs += Date.now() - scanState.askedAt;
     if (scanState.phase === 'discover' && !scanState.pages && !scanState.loaded) {
       scanState.loaded = true;
       chrome.storage.local.set({ scanStatus: runningStatus() });
@@ -284,7 +285,7 @@ const runningStatus = () => ({
 // Shown when pointing at "Updated", to see how long scans really take.
 const scanStats = () => ({
   pages: scanState.pages, reloads: scanState.reloads, slowest: Math.round(scanState.slowest),
-  seconds: Math.round((Date.now() - scanState.begunAt) / 1000),
+  seconds: Math.round((Date.now() - scanState.begunAt) / 1000), loading: Math.round(scanState.loadMs / 1000),
 });
 
 // Ends a scan that could not finish. Nothing is marked as read.
@@ -371,6 +372,7 @@ async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all 
     pages: 0,
     loaded: false,             // the first page has opened, though its orders may still be filling in
     reloads: 0,
+    loadMs: 0,                 // time spent waiting for Amazon to send pages
     slowest: 0,                // seconds from asking for a page to having read it
     slowPage: null,            // the page already loaded a second time for being too slow
     skippedMonths: 0,
