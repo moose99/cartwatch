@@ -27,7 +27,7 @@
   const closedOrders = new Set(); // opened by a search, then closed by the user
 
   let activeTab = 'orders';  // 'orders' | 'trends' | 'holds' | 'returns' | 'prices'
-  let trendsRange = 3;       // number of completed months to show
+  let trendsRange = 3;       // how many months to show, this one included
   const excludedTrendsPeople = new Set();
   let trendsSortBy = 'month'; // 'month' | 'orders' | 'total'
   let trendsSortDir = -1;     // -1 = descending, 1 = ascending
@@ -476,7 +476,7 @@
         CartWatchViews.scanRange(activeTab).then(range =>
           chrome.runtime.sendMessage({ type: 'startScan', baseUrl, ...range, force }));
       } else if (activeTab === 'trends') {
-        const months = getCompletedMonthRange(trendsRange);
+        const months = lastMonths(trendsRange);
         chrome.runtime.sendMessage({ type: 'startScan', baseUrl, targetMonth: months[months.length - 1], startMonth: months[0], force });
       } else {
         chrome.runtime.sendMessage({ type: 'startScan', baseUrl, targetMonth: viewMonth, force });
@@ -560,14 +560,14 @@
 
   // --- Trends tab ---
 
-  // Returns an array of 'YYYY-MM' strings for the last n completed months (oldest first).
-  function getCompletedMonthRange(n) {
+  // Returns an array of 'YYYY-MM' strings for the last n months, this one included (oldest first).
+  function lastMonths(n) {
     const now = currentYearMonth();
-    return Array.from({ length: n }, (_, i) => L.offsetMonth(now, i - n));
+    return Array.from({ length: n }, (_, i) => L.offsetMonth(now, i + 1 - n));
   }
 
   function renderTrends() {
-    const months = getCompletedMonthRange(trendsRange);
+    const months = lastMonths(trendsRange);
     const inRange = Object.values(allOrders).filter(o => months.includes(o.date?.slice(0, 7)));
     const people = new Set(inRange.map(o => o.shipTo).filter(Boolean));
     for (const n of excludedTrendsPeople) if (!people.has(n)) excludedTrendsPeople.delete(n);
@@ -581,6 +581,7 @@
       const mine = all.filter(o => !(o.shipTo && excludedTrendsPeople.has(o.shipTo)));
       return {
         month,
+        soFar: month === currentYearMonth(), // not over yet, so left out of the average
         count: mine.length,
         net: mine.reduce((s, o) => s + L.netAmount(o), 0),
         // Zero orders in a month that was never read means unknown, not $0.
@@ -588,17 +589,21 @@
       };
     });
     const known = rows.filter(r => r.known);
-    const unknown = rows.length - known.length;
-    const values = known.map(r => r.net).sort((a, b) => a - b);
+    const unknown = rows.filter(r => !r.known && !r.soFar).length;
+    const values = known.filter(r => !r.soFar).map(r => r.net).sort((a, b) => a - b);
     const hasOrders = known.some(r => r.count > 0);
 
-    if (hasOrders) {
+    const thisMonth = monthDate(currentYearMonth()).toLocaleDateString(L.LOCALE, { month: 'long' });
+    if (hasOrders && !values.length) {
+      $('trends-headline').textContent = `${whole(rows[rows.length - 1].net)} so far`;
+      $('trends-sub').textContent = `Spent in ${thisMonth}. There's no finished month to average yet. Click "Update ${trendsRange} months" below to read earlier ones.`;
+    } else if (hasOrders) {
       const avg = values.reduce((a, b) => a + b, 0) / values.length;
       const diff = Math.round(avg - budget);
       $('trends-headline').textContent = `${whole(avg)} a month`;
       const vs = budget > 0 ? (diff === 0 ? `, right on your ${budgetText()} budget` : `, ${whole(diff)} ${diff > 0 ? 'over' : 'under'} your ${budgetText()} budget`) : '';
       const gap = unknown ? ` ${unknown} ${unknown === 1 ? "month hasn't" : "months haven't"} been scanned.` : '';
-      $('trends-sub').textContent = `Your average${vs}.${gap}`;
+      $('trends-sub').textContent = `Your average${vs}. ${thisMonth} isn't counted yet.${gap}`;
     } else {
       $('trends-headline').textContent = 'Nothing to show yet';
       $('trends-sub').textContent = `Click "Update ${trendsRange} months" below to read them.`;
@@ -619,7 +624,7 @@
     const px = v => Math.round((v / top) * H);
     const short = m => monthDate(m).toLocaleDateString(L.LOCALE, { month: 'short' });
     const cols = rows.map(r => {
-      const col = el('div', { class: 'chart-col', title: r.known ? `${formatMonthLabel(r.month)}: ${fmt(r.net)}` : `${formatMonthLabel(r.month)}: not scanned` });
+      const col = el('div', { class: 'chart-col' + (r.soFar ? ' chart-col-now' : ''), title: r.known ? `${formatMonthLabel(r.month)}: ${fmt(r.net)}${r.soFar ? ' so far' : ''}` : `${formatMonthLabel(r.month)}: not scanned` });
       const over = budget > 0 ? Math.max(0, r.net - budget) : 0;
       const main = el('div', { class: 'col-main' });
       main.style.height = px(r.net - over) + 'px';
@@ -640,16 +645,16 @@
     });
     const plot = el('div', { class: 'chart-cols' }, ...cols);
     const chart = el('div', { class: `chart chart-${rows.length}` + (budget > 0 ? ' has-budget' : ''), role: 'img',
-      'aria-label': `Spending by month${budget > 0 ? ` against a ${budgetText()} budget` : ''}: ${rows.map(r => `${formatMonthLabel(r.month)} ${r.known ? whole(r.net) : 'not scanned'}`).join(', ')}` }, plot);
+      'aria-label': `Spending by month${budget > 0 ? ` against a ${budgetText()} budget` : ''}: ${rows.map(r => `${formatMonthLabel(r.month)} ${r.known ? whole(r.net) + (r.soFar ? ' so far' : '') : 'not scanned'}`).join(', ')}` }, plot);
     if (budget > 0) {
       const line = el('div', { class: 'chart-line' }), label = el('span', { class: 'chart-line-label' }, budgetText(), el('br'), 'budget');
-      // The month names below take 23px, so the plot's baseline sits that far up.
-      line.style.bottom = 24 + px(budget) + 'px';
-      label.style.bottom = Math.max(24, 24 + px(budget) - 37) + 'px';
+      // The month names below take 38px, so the plot's baseline sits that far up.
+      line.style.bottom = 39 + px(budget) + 'px';
+      label.style.bottom = Math.max(39, 39 + px(budget) - 37) + 'px';
       chart.append(line, label);
     }
-    const names = el('div', { class: 'chart-names' }, ...rows.map(r => el('span', {}, short(r.month))));
-    names.style.height = '23px';
+    const names = el('div', { class: 'chart-names' }, ...rows.map(r => el('span', {}, short(r.month), r.soFar && el('br'), r.soFar && 'so far')));
+    names.style.height = '38px';
     chart.insertBefore(names, plot.nextSibling);
     return chart;
   }
@@ -670,10 +675,10 @@
       // The whole row opens the month. The button in it is for the keyboard, and its click
       // reaches the row too.
       return el('tr', { onclick: open },
-        el('th', { scope: 'row' }, el('button', { title: "See this month's orders" }, formatMonthLabel(r.month))),
+        el('th', { scope: 'row' }, el('button', { title: "See this month's orders" }, formatMonthLabel(r.month)), r.soFar && r.known && el('span', { class: 'count so-far' }, 'so far')),
         el('td', { class: 'num count' }, r.known ? String(r.count) : ''),
         el('td', { class: 'num total' }, r.known ? fmt(r.net) : el('span', { class: 'count' }, 'Not scanned')),
-        budget > 0 && el('td', { class: 'num ' + (diff > 0 ? 'bad' : 'good') }, !r.known ? '' : diff === 0 ? 'On budget' : `${whole(diff)} ${diff > 0 ? 'over' : 'under'}`));
+        budget > 0 && el('td', { class: 'num ' + (diff > 0 ? 'bad' : 'good') }, !r.known ? '' : diff === 0 ? 'On budget' : `${whole(diff)} ${diff > 0 ? 'over' : r.soFar ? 'left' : 'under'}`));
     }));
   }
 

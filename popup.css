@@ -164,6 +164,7 @@ input::-webkit-inner-spin-button { appearance: none; }
 .col-over + .col-main { border-radius: 0; }
 .col-top { padding-bottom: 4px; text-align: center; font-size: 12px; font-weight: 600; }
 .chart-6 .col-main, .chart-6 .col-top { font-size: 11px; }
+.chart-col-now .col-main { background: #D3E6DE; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--chart); }
 .chart-line { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--text); }
 .chart-line-label { position: absolute; right: 0; width: 52px; text-align: right; font-size: 12px; line-height: 1.3; font-weight: 500; }
 .chart-names { display: flex; padding: 6px 10px 0; font-size: 12px; color: var(--muted); text-align: center; }
@@ -172,6 +173,7 @@ input::-webkit-inner-spin-button { appearance: none; }
 .chart-6 .chart-cols, .chart-6 .chart-names { gap: 9px; }
 .chart-12 .chart-cols, .chart-12 .chart-names { gap: 5px; padding-left: 2px; padding-right: 2px; }
 .chart-12 .chart-names { font-size: 11px; }
+.chart-12 .chart-names span:last-child { white-space: nowrap; }
 .trends-table { width: 100%; margin-top: 18px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .trends-table thead th { padding: 0 0 7px; border-bottom: 1px solid #C9D2CC; font-size: 12px; font-weight: 600; color: var(--muted); text-align: left; white-space: nowrap; }
 .trends-table thead button { font-weight: 600; border-radius: 4px; }
@@ -182,6 +184,7 @@ input::-webkit-inner-spin-button { appearance: none; }
 .trends-table tbody tr:hover { background: var(--panel); }
 .trends-table tbody button { font-weight: 500; text-align: left; border-radius: 4px; }
 .trends-table .count { color: var(--muted); font-weight: 400; }
+.trends-table .so-far { margin-left: 6px; font-size: 12px; white-space: nowrap; }
 .trends-table .total { font-weight: 600; }
 .stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel); color: var(--muted); }
 .stats strong { font-weight: 600; color: var(--text); }

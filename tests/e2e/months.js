@@ -98,11 +98,17 @@ const order = (month, amount, title, x = {}) => ({ id: `111-${++n}`, date: `${ym
   assert.equal(await label(), 'Update 3 months');
   await p.click('[data-months="6"]');
   assert.equal(await label(), 'Update 6 months');
-  await p.locator('#trends-tbody tr').first().locator('td').last().click();
+  // This month is in the graph and the table, but a part month would pull the average down.
+  const month = m => new Date(now.getFullYear(), now.getMonth() - m, 1).toLocaleDateString('en-US', { month: 'long' });
+  assert.deepEqual([await p.locator('#trends-tbody tr').count(), await p.locator('.chart-col').count(), await p.locator('.chart-col-now').count()], [6, 6, 1]);
+  assert.match(await p.locator('#trends-tbody tr').first().innerText(), new RegExp(`^${month(0)} \\d+\\s*so far`));
+  assert.match(await text('#trends-sub'), new RegExp(`${month(0)} isn't counted yet\\. \\d months? ha`));
+  await shot('trends');
+  await p.locator('#trends-tbody tr').nth(1).locator('td').last().click();
   assert(await p.isVisible('#tab-orders'));
   assert.equal(await text('#orders-headline'), 'You spent $1,475.37');
   await p.click('[data-tab=trends]');
-  await p.locator('#trends-tbody button').first().focus();
+  await p.locator('#trends-tbody button').nth(1).focus();
   await p.keyboard.press('Enter');
   assert(await p.isVisible('#tab-orders'));
   ok('Trends: a click anywhere on a row, or Enter, opens that month');
@@ -147,6 +153,22 @@ const order = (month, amount, title, x = {}) => ({ id: `111-${++n}`, date: `${ym
   assert.equal(await p.innerText('#tab-prices .range-active'), '12 months');
   await p.click('[data-tab=trends]');
   assert.equal(await label(), 'Update 6 months');
+  const average = () => text('#trends-headline');
+  assert.equal(await average(), '$14 a month'); // 16, 14 and 12, not this month's 18
+  await p.click('#scan-btn');
+  await p.waitForTimeout(200);
+  assert.deepEqual(await sw.evaluate(() => asked.at(-1)), [ym(0), ym(5)]); // the months it shows
+  // A new user, with only this month read, and a month that has just begun.
+  await set({ orders: { m: mugs[0] }, budget: 100 });
+  await p.waitForFunction(() => document.querySelector('#trends-headline').textContent === '$18 so far');
+  assert.equal(await text('#trends-sub'), `Spent in ${month(0)}. There's no finished month to average yet. Click "Update 6 months" below to read earlier ones.`);
+  assert.match(await p.locator('#trends-tbody tr').first().innerText(), /\$82 left$/);
+  assert(await p.isHidden('#trends-stats'));
+  await shot('trends-new');
+  await set({ orders: { m: mugs[1] } });
+  await p.waitForFunction(() => document.querySelector('#trends-headline').textContent === '$16 a month');
+  assert.match(await p.locator('#trends-tbody tr').first().innerText(), /Not scanned/);
+  await set({ orders: Object.fromEntries(mugs.map(o => [o.id, o])) });
   await p.click('[data-tab=prices]');
   assert.equal(await label(), 'Update 12 months');
   await p.mouse.move(200, 480);
