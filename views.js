@@ -300,7 +300,7 @@ globalThis.CartWatchViews = (() => {
 
     // What to say when there is nothing to compare depends on how far back has been read.
     const haveRead = months => {
-      for (let i = 1; i <= months; i++) {
+      for (let i = 1; i < months; i++) {
         const m = L.offsetMonth(thisMonth(), -i);
         if (!L.monthIsCovered(m, completedMonths[L.monthKey(origin, m)])) return false;
       }
@@ -308,12 +308,13 @@ globalThis.CartWatchViews = (() => {
     };
     const nothing = isScanning() ? 'Reading your orders. Things you bought more than once will show up here.'
       : haveRead(12) ? 'Nothing to compare in the last 12 months. CartWatch looks for items you bought more than once, each time in an order of its own.'
-      : haveRead(6) ? 'Nothing bought more than once in the last 6 months. Click Update 12 months to look further back.'
-      : 'See if prices went up on things you buy again and again. Click Update 6 months or Update 12 months below to find them in your past orders.';
+      : haveRead(6) ? 'Nothing bought more than once in the last 6 months. Click 12 months below to look further back.'
+      : haveRead(3) ? 'Nothing bought more than once in the last 3 months. Click 6 months or 12 months below to look further back.'
+      : 'See if prices went up on things you buy again and again. Choose how far back to scan below. The first scan can take a few minutes.';
     const none = !regular.length && !setAside.length;
     const empty = none && !query.trim() && excludedPrices.size ? 'Nothing bought more than once by the people you picked.'
       : none && !query.trim() ? nothing
-      : subsOnly && !all.some(i => i.subscribed) ? 'No Subscribe & Save items found yet. Click Update 12 months, or turn this filter off and mark items yourself.'
+      : subsOnly && !all.some(i => i.subscribed) ? 'No Subscribe & Save items found yet. Scan the last 12 months, or turn this filter off and mark items yourself.'
       : !query.trim() && !reviewing && still ? 'No real price changes on these items.'
       : 'No items match.';
     $('prices-list').replaceChildren(...(items.length ? items.map(i => priceRow(i, origin, symbol)) : [el('li', { class: 'empty' }, empty)]));
@@ -471,11 +472,11 @@ globalThis.CartWatchViews = (() => {
     $('holds-search').addEventListener('input', renderHolds);
     $('returns-search').addEventListener('input', renderReturns);
     $('prices-review').addEventListener('click', () => { reviewing = !reviewing; renderPrices(); });
-    $('prices-scan').addEventListener('click', () => requestScan({ ...pricesRange(12), force: true }));
+    // This month counts as one of them.
+    for (const b of document.querySelectorAll('[data-scan-months]')) b.addEventListener('click', () => {
+      requestScan({ startMonth: L.offsetMonth(thisMonth(), 1 - b.dataset.scanMonths), targetMonth: thisMonth(), force: true });
+    });
   }
-
-  // This month and the full months before it.
-  const pricesRange = months => ({ startMonth: L.offsetMonth(thisMonth(), -months), targetMonth: thisMonth() });
 
   // What the Update button should read while one of these tabs is open.
   async function scanRange(tab) {
@@ -484,7 +485,7 @@ globalThis.CartWatchViews = (() => {
       const start = L.refreshStartMonth(orders), recent = L.offsetMonth(thisMonth(), -2);
       return { returns: true, startMonth: start < recent ? start : recent, targetMonth: thisMonth() };
     }
-    return tab === 'prices' ? pricesRange(6) : pricesRange(0); // Buy later has no button, but opening the window there still updates this month
+    return { startMonth: thisMonth(), targetMonth: thisMonth() };
   }
 
   const views = { holds: renderHolds, returns: renderReturns, prices: renderPrices };

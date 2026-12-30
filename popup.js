@@ -443,9 +443,9 @@
   // The button says what it will read, which depends on the tab.
   function labelScanButton() {
     $('footer').classList.toggle('no-scan', activeTab === 'holds');
-    $('footer').classList.toggle('two-scans', activeTab === 'prices');
+    $('footer').classList.toggle('scan-range', activeTab === 'prices');
     if (scanning) return;
-    const label = { orders: `Update ${shortMonth(viewMonth)}`, trends: `Update ${trendsRange} months`, returns: 'Update returns', prices: 'Update 6 months' }[activeTab];
+    const label = { orders: `Update ${shortMonth(viewMonth)}`, trends: `Update ${trendsRange} months`, returns: 'Update returns' }[activeTab];
     $('scan-label').textContent = label || `Update ${shortMonth(currentYearMonth())}`;
   }
 

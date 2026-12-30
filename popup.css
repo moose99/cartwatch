@@ -254,19 +254,21 @@ a.item:hover { background: var(--panel); }
 .scan-btn .icon { stroke: var(--accent); stroke-width: 2; }
 /* Holds don't come from a scan, so there is nothing to update there. */
 .no-scan .scan-btn, .no-scan .last-scan { visibility: hidden; }
-/* Prices compares months of orders, so it has two buttons, on a row of their own. While
-   scanning, the first one takes the whole row and shows the progress. */
-.scan-btns { display: contents; }
-#prices-scan { display: none; }
-.two-scans .footer-row { flex-wrap: wrap; }
-.two-scans .scan-btns { display: flex; gap: 8px; flex: 0 0 100%; padding-right: 4px; }
-.two-scans .scan-btn { flex: 1; justify-content: center; padding: 0 8px; }
-.two-scans #prices-scan { display: flex; }
-.two-scans .scan-btn.scanning + #prices-scan { display: none; }
-.two-scans .last-scan { padding-left: 0; }
-.two-scans .last-scan span { display: inline; }
-.two-scans .last-scan span + span::before { content: ' '; }
-.two-scans .scan-btns:has(.scanning) + .last-scan span + span::before { content: ', '; }
+/* Prices compares months of orders, so it has three buttons, on a row of their own. While
+   scanning, the progress takes their place. */
+.scan-last { display: none; align-items: center; gap: 8px; flex: 0 0 100%; }
+.scan-last span { padding-right: 2px; font-weight: 600; white-space: nowrap; }
+.scan-last button { flex: 1; height: 40px; border-radius: 10px; background: var(--brand); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.scan-last button:hover { background: var(--brand-2); }
+.scan-range .footer-row { flex-wrap: wrap; padding-right: 16px; }
+.scan-range .footer-row > .menu-wrap { margin-right: -4px; }
+.scan-range .scan-btn { display: none; }
+.scan-range .scan-btn.scanning { display: flex; flex: 0 0 100%; }
+.scan-range .scan-btn:not(.scanning) + .scan-last { display: flex; }
+.scan-range .last-scan { padding-left: 0; }
+.scan-range .last-scan span { display: inline; }
+.scan-range .last-scan span + span::before { content: ' '; }
+.scan-range .scanning ~ .last-scan span + span::before { content: ', '; }
 /* While scanning, the button fills from left to right. Before there is progress to show, a
    light moves across it. */
 .scan-btn.scanning { position: relative; min-width: 148px; justify-content: center; padding: 0 12px; overflow: hidden; font-variant-numeric: tabular-nums; }
@@ -341,7 +343,8 @@ div.set-row { cursor: default; }
   .hold-links { padding-left: 16px; }
   .last-scan { visibility: hidden; height: 0; padding: 0; }
   .scan-btn { padding: 0 10px; gap: 6px; font-size: 13px; }
-  .two-scans .scan-btn .icon { display: none; }
+  .scan-last { gap: 6px; }
+  .scan-last button { font-size: 13px; }
   .pill .icon-thin { display: none; }
   .chart-12 .chart-names span:nth-child(odd) { visibility: hidden; }
   .chart-12 .chart-names span { overflow: visible; white-space: nowrap; }

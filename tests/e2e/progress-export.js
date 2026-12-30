@@ -79,9 +79,10 @@ https
   assert.equal(await p.textContent('#scan-label'), `Update ${month}`);
   assert(await p.isVisible('#scan-btn .icon'));
   await p.click('[data-tab=prices]');
-  await p.click('#prices-scan');
+  await p.click('[data-scan-months="12"]');
   const s = (await watch()).filter(x => x[0].startsWith('Month'));
   console.log('12 months:', [...new Set(s.map(x => x[0]))].join(', '));
+  assert(s.length && s.every(x => x[0].endsWith(' of 12')), 'counts 12 months, this one included');
   for (let i = 1; i < s.length; i++) assert(s[i][1] >= s[i - 1][1], 'went backward ' + s[i - 1] + ' ' + s[i]);
   await p.waitForTimeout(400);
   await p.setViewportSize({ width: 320, height: 600 });

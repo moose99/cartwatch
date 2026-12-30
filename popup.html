@@ -171,9 +171,12 @@
   <footer id="footer" class="footer">
     <p id="scan-progress" class="scan-note" role="status" style="display:none"></p>
     <div class="footer-row">
-      <div class="scan-btns">
-        <button id="scan-btn" class="scan-btn" data-icon="refresh" data-size="17"><span id="scan-label">Update</span></button>
-        <button id="prices-scan" class="scan-btn" data-icon="refresh" data-size="17">Update 12 months</button>
+      <button id="scan-btn" class="scan-btn" data-icon="refresh" data-size="17"><span id="scan-label">Update</span></button>
+      <div id="prices-scan" class="scan-last" role="group" aria-label="Scan last">
+        <span>Scan last</span>
+        <button data-scan-months="3" aria-label="Scan last 3 months">3 months</button>
+        <button data-scan-months="6" aria-label="Scan last 6 months">6 months</button>
+        <button data-scan-months="12" aria-label="Scan last 12 months">12 months</button>
       </div>
       <span id="last-scan" class="last-scan"></span>
       <a class="foot-icon foot-coffee" href="https://buymeacoffee.com/mthamer" target="_blank" rel="noopener" aria-label="Buy me a coffee" title="Buy me a coffee" data-icon="cup" data-size="20"></a>
@@ -312,7 +315,7 @@
         <h3>Returns, prices and export</h3>
         <ol>
           <li><strong>Returns</strong> lists returns still waiting for a refund, and the refunds you got. <strong>Update returns</strong> reads your last 3 months from Amazon's Your Returns page. Refunds older than that stay listed once they have been read.</li>
-          <li><strong>Prices</strong> shows items you buy repeatedly, including Subscribe &amp; Save, with a small graph of what you paid each time. <strong>Update 6 months</strong> and <strong>Update 12 months</strong> read enough orders to find them. Only orders with a single item are compared. Items whose price barely changed are at the end, behind <strong>Show them</strong>. Jumps that look too big to be real are set aside for you to review.</li>
+          <li><strong>Prices</strong> shows items you buy repeatedly, including Subscribe &amp; Save, with a small graph of what you paid each time. <strong>Scan last 3, 6 or 12 months</strong>, at the bottom, reads the orders to look through. This month counts as one of them. Only orders with a single item are compared. Items whose price barely changed are at the end, behind <strong>Show them</strong>. Jumps that look too big to be real are set aside for you to review.</li>
           <li><strong>Export orders</strong>, in the menu at the bottom right, saves or copies your orders for a spreadsheet or your tax records.</li>
         </ol>
 
