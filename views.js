@@ -215,9 +215,14 @@ globalThis.CartWatchViews = (() => {
     svg.setAttribute('viewBox', '0 0 100 100');
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('aria-hidden', 'true');
-    const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-    line.setAttribute('points', points.map(p => `${p.x},${p.y}`).join(' '));
-    svg.append(line);
+    const shape = (tag, points) => {
+      const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      n.setAttribute('points', points);
+      return n;
+    };
+    const line = points.map(p => `${p.x},${p.y}`).join(' ');
+    // The light fill goes on to the bottom of the panel, 12 px below the 34 px graph.
+    svg.append(shape('polygon', `0,135 ${line} 100,135`), shape('polyline', line));
 
     const place = (n, p) => { n.style.left = p.x + '%'; n.style.top = p.y + '%'; return n; };
     const dots = points.map((p, n) => place(el('i', { class: n === points.length - 1 ? `last ${dir}` : '' }), p));
