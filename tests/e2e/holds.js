@@ -32,14 +32,15 @@ const { chromium, EXT, OUT, tls } = require('./setup'),
     });
   await sw.evaluate(
     async ([holds, O]) => {
+      const monthsAgo = m => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() - m, 5).toLocaleDateString('en-CA'); };
       beginScan = async () => {};
       await chrome.storage.local.set({
         holds,
         budgetAsked: true,
         amazonOrigin: O,
         orders: {
-          a: { id: 'a', date: '2026-01-05', amount: 10, origin: O, productNames: ['Acme Tea'], shipTo: 'Pat' },
-          b: { id: 'b', date: '2026-06-05', amount: 12, origin: O, productNames: ['Acme Tea'], shipTo: 'Pat' },
+          a: { id: 'a', date: monthsAgo(11), amount: 10, origin: O, productNames: ['Acme Tea'], shipTo: 'Pat' },
+          b: { id: 'b', date: monthsAgo(6), amount: 12, origin: O, productNames: ['Acme Tea'], shipTo: 'Pat' },
         },
       });
     },

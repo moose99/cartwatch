@@ -50,7 +50,7 @@ const srv = https
         const hd = `<li class="order-header__header-list-item"><div class="a-row">Order placed</div><div class="a-row">${long(o.d)}</div></li><li class="order-header__header-list-item"><div class="a-row">Total</div><div class="a-row">$${o.total.toFixed(2)}</div></li>`;
         const slow = mode === 'slow' && i > 2,
           once = mode === 'once' && i > 2 && loads[key] === 1,
-          never = mode === 'never' && key === now.getFullYear() + '/100' && i === 4;
+          never = mode === 'never' && key === now.getFullYear() - (now.getMonth() < 3 ? 1 : 0) + '/100' && i === 4;
         return `<div class="order-card"><ul ${slow ? `data-late='${hd}'` : ''}>${slow || once || never ? '' : hd}</ul><div class="yohtmlc-order-id"><span dir="ltr">${o.id}</span></div><div class="yohtmlc-product-title"><a href="/x/dp/B000000${String(o.id.slice(4)).padStart(3, '0')}">Thing ${o.id}</a></div>${o.extra}</div>`;
       })
       .join('');
@@ -276,7 +276,7 @@ const srv = https
   await clear();
   r = await scan(YM(12), YM(0));
   show('a year with no orders', r);
-  assert.equal(r.n, 360);
+  assert.equal(r.n, 30 * (now.getMonth() + 1)); // only this year's months are left
   console.log('ALL OK');
   await c.close();
   process.exit();

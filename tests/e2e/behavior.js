@@ -269,6 +269,7 @@ const srv = https
   });
   await pop.click('#more-btn');
   await pop.click('#export-btn');
+  if (now.getMonth() === 0) await pop.selectOption('#export-range', 'last'); // where last month is
   await S(300);
   assert((await pop.textContent('#export-missing-text')).startsWith('1 month in this range has'));
   await pop.screenshot({ path: OUT + '/r3.png' });
