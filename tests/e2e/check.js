@@ -23,7 +23,12 @@ const pages = {
     <span class="a-size-medium a-text-bold">Refund issued</span><span class="a-size-base-plus">$41.77 will be credited to your Visa by Jan 9</span>
     <a href="/acme/dp/B0ACME0001">Acme Secret Lamp</a><a href="/spr/returns/status?orderId=112-0000001-1234567&itemId=x1">View return status</a></div></div>`,
   '/dp/': () => `<h1 id="productTitle">Acme Secret Lamp</h1><div id="${mode === 'changed' ? 'newPriceBox' : 'corePrice_feature_div'}"><span class="a-price"><span class="a-offscreen">$45.00</span></span></div>
-    <form action="/bought"><input id="buy-now-button" type="submit" value="Buy Now"></form>`,
+    <form action="/bought"><input id="buy-now-button" type="submit" value="Buy Now"></form>
+    <span id="acrPopover" title="4.5 out of 5 stars"></span><span id="acrCustomerReviewText">(1,234)</span><a id="sellerProfileTriggerId">Acme Secret Seller</a>
+    <ul id="histogramTable">${[70, 15, 5, 4, 6].map((n, i) => `<li><a aria-label="${n} percent of reviews have ${5 - i} stars"></a></li>`).join('')}</ul>
+    <div id="feature-bullets"><ul><li><span class="a-list-item">Acme Secret: bright</span></li></ul></div>`,
+  '/s': () => `<div data-component-type="s-search-result" data-asin="B0ACME0001"><div class="s-product-image-container"><img class="s-image" src="https://m.media-amazon.com/images/I/acme.jpg"></div>
+    <h2>Acme Secret Lamp</h2><span class="a-icon-alt">4.5 out of 5 stars</span><a aria-label="1,234 ratings">(1.2K)</a><span class="a-price"><span class="a-offscreen">$45.00</span></span></div>`,
   '/gp/cart/view.html': () => mode === 'empty' ? '<h2>Your Amazon Cart is empty</h2>' : `
     <div data-asin="B0ACME0001" data-itemtype="active" data-price="45" data-quantity="2"><span class="sc-product-title">Acme Secret Lamp</span></div>
     <span id="sc-subtotal-amount-activecart">$90.00</span><form action="/checkout"><input name="proceedToRetailCheckout" type="submit" value="Go"></form>`,

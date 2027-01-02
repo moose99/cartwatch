@@ -21,6 +21,10 @@ STOP IMPULSE BUYS
 • On that date, CartWatch asks if you still want it and checks whether the price changed
 • See how much money you kept by not buying
 
+COMPARE BEFORE YOU CHOOSE
+• Click Compare on the products you like in Amazon's search results
+• See price, review score, number of reviews, share of 1 and 2 star reviews, seller and features side by side, and sort by any of them
+
 KNOW WHERE YOUR MONEY GOES
 • Monthly spending against your budget, after refunds
 • Trends for the last 3, 6 or 12 months
@@ -34,7 +38,7 @@ EXPORT YOUR ORDERS
 • Download a CSV or copy straight into a spreadsheet, for your budget or your records
 
 PRIVATE
-• Your orders, budget and Buy later items stay in your browser
+• Your orders, budget, Buy later and Compare items stay in your browser
 • No account, no ads, no tracking
 
 GOOD TO KNOW
@@ -49,7 +53,7 @@ CartWatch is an independent project and is not affiliated with Amazon.
 
 - **alarms** (new): checks twice an hour whether an item in Buy later has reached the date the user picked.
 - **notifications** (new, optional): shows a notification for Buy later reminders. Only requested if the user turns on "Show a notification for Buy later reminders" in Settings.
-- **Amazon site access** (same sites as before, now used on more pages): shows the budget strip, pauses purchase buttons, reads order history and gift card balance activity (when the user asks, and by itself at most twice a day unless turned off in Settings), reads the Your Returns page (only when the user clicks "Update returns"), reads one order's page for its item prices (only when the user opens an order with several items), and checks the price of items in Buy later.
+- **Amazon site access** (same sites as before, now used on more pages): shows the budget strip, pauses purchase buttons, reads order history and gift card balance activity (when the user asks, and by itself at most twice a day unless turned off in Settings), reads the Your Returns page (only when the user clicks "Update returns"), reads one order's page for its item prices (only when the user opens an order with several items), checks the price of items in Buy later, and adds a Compare button to search results and reads the pages of products the user adds to Compare.
 
 ## Before publishing
 

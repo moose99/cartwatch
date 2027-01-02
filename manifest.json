@@ -100,7 +100,9 @@
       ],
       "js": [
         "lib.js",
+        "product.js",
         "page.js",
+        "compare-buttons.js",
         "check.js",
         "check-button.js"
       ],

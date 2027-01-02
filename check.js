@@ -83,6 +83,33 @@
     return { lines };
   }
 
+  // Reads the product page a second time, the way the Compare tab gets it: as text, before
+  // Amazon's own scripts have run.
+  async function checkCompare() {
+    const res = await fetch(location.href, { credentials: 'include', signal: AbortSignal.timeout(15000) }).catch(() => null);
+    const d = res?.ok ? globalThis.CartWatchProduct.readDetails(new DOMParser().parseFromString(await res.text(), 'text/html')) : null;
+    if (!d) return [line('PROBLEM', `Compare: the product page could not be read (${res?.status || 'no answer'})`)];
+    const say = (label, ok) => line(ok ? 'OK' : 'NOTE', `Compare, ${label}: ${ok ? 'read' : 'not read'}`);
+    return [say('score', d.score !== null), say('number of reviews', d.reviews !== null), say('share of low reviews', !!d.stars), say('seller', !!d.seller), say('features', !!(d.facts || d.points))];
+  }
+
+  async function checkSearch() {
+    const P = globalThis.CartWatchProduct;
+    const cards = () => [...document.querySelectorAll(P.CARD)];
+    await until(() => cards().length && document.querySelector('.cartwatch-compare'), 8000);
+    const n = cards().length;
+    if (!n) return { lines: [line('PROBLEM', 'Products in the search results: none found')] };
+    const read = cards().map(c => P.readCard(c, location.origin)).filter(Boolean), count = test => read.filter(test).length;
+    const { settings } = await chrome.storage.local.get({ settings: {} });
+    const wanted = globalThis.CartWatchLib.settingsFor(location.origin, settings).compare;
+    return { lines: [
+      share('Product name', read.length, n),
+      share('Price', count(p => p.price !== null), n), share('Score', count(p => p.score !== null), n),
+      share('Number of reviews', count(p => p.reviews !== null), n), share('Picture', count(p => p.image), n),
+      wanted ? share('Compare button', document.querySelectorAll('.cartwatch-compare').length, n) : line('NOTE', 'Compare button: turned off in Settings'),
+    ] };
+  }
+
   async function checkProduct() {
     const R = readers().shop;
     if (!R) return { lines: [line('PROBLEM', 'The shopping page reader did not start')] };
@@ -99,6 +126,7 @@
         // Some products really have no Buy Now button, so this alone is not a problem.
         button() ? line('OK', 'Buy Now button: found, so the pause can work') : line('NOTE', `Buy Now button: not found${why}`),
         strip === 'shown' ? line('OK', 'Budget strip: shown') : strip === 'off' ? line('NOTE', 'Budget strip: turned off in Settings') : line('PROBLEM', 'Budget strip: not shown'),
+        ...await checkCompare(),
       ],
     };
   }
@@ -127,7 +155,7 @@
     return { lines };
   }
 
-  const CHECKS = { orders: checkOrders, balance: checkBalance, returns: checkReturns, product: checkProduct, cart: checkCart };
+  const CHECKS = { orders: checkOrders, balance: checkBalance, returns: checkReturns, search: checkSearch, product: checkProduct, cart: checkCart };
 
   async function run(page) {
     // Amazon wants a person here. Stop, and leave it to the user.

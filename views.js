@@ -420,7 +420,7 @@ globalThis.CartWatchViews = (() => {
   // --- Settings ---
 
   function initSettings() {
-    const checks = { 'set-strip': 'strip', 'set-pause': 'pause', 'set-refresh': 'autoRefresh' };
+    const checks = { 'set-strip': 'strip', 'set-compare': 'compare', 'set-pause': 'pause', 'set-refresh': 'autoRefresh' };
     const numbers = { 'set-pause-min': ['pauseMin', 100000], 'set-pause-seconds': ['pauseSeconds', 120] };
     const save = async patch => {
       const { settings } = await get({ settings: {} });
@@ -477,6 +477,7 @@ globalThis.CartWatchViews = (() => {
     ({ requestScan, isScanning, onRange } = opts);
     initExport();
     initSettings();
+    CartWatchCompare.init();
     $('reread-btn').addEventListener('click', readEverything);
     UI.wireMenu($('returns-people-btn'), $('returns-people-menu'));
     UI.wireMenu($('prices-people-btn'), $('prices-people-menu'));
@@ -504,7 +505,7 @@ globalThis.CartWatchViews = (() => {
     return { startMonth: tab === 'prices' ? L.offsetMonth(thisMonth(), 1 - pricesRange) : thisMonth(), targetMonth: thisMonth() };
   }
 
-  const views = { holds: renderHolds, returns: renderReturns, prices: renderPrices };
+  const views = { holds: renderHolds, returns: renderReturns, prices: renderPrices, compare: CartWatchCompare.render };
   const render = tab => views[tab]?.();
   return { init, render, scanRange, pricesRange: () => pricesRange, tabs: Object.keys(views) };
 })();

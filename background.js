@@ -204,6 +204,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     readItemPrices(msg.origin, msg.id).then(sendResponse, e => { console.error(e); sendResponse({ ok: false }); });
     return true;
   }
+  if (msg.type === 'openCompare') {
+    openWatchWindow('compare').catch(console.error);
+  }
   if (msg.type === 'openGame') {
     openGameWindow().catch(console.error);
   }
