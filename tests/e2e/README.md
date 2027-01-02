@@ -26,6 +26,7 @@ node scanning.js  # or one at a time
 - `strip.js` - dragging the strip
 - `returns.js` - "Update returns": Amazon's Your Returns page, refunds to the card or the balance, and the page missing
 - `search.js` - search by name on each tab, and showing the Prices items left out
+- `compare.js` - Compare buttons on search results, the Compare tab, and Amazon not giving a product page
 - `item-prices.js` - looking up each item's price when an order is opened, and when Amazon doesn't show them
 - `people.js` - the people menus on Returns and Prices list only those with something there
 - `months.js` - months not scanned yet, what the Update button says, Trends rows, gift cards in Prices

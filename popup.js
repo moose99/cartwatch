@@ -26,7 +26,7 @@
   const pricing = new Map(); // orders whose item prices are being looked up ('busy') or could not be ('failed', 'signIn')
   const closedOrders = new Set(); // opened by a search, then closed by the user
 
-  let activeTab = 'orders';  // 'orders' | 'trends' | 'holds' | 'returns' | 'prices'
+  let activeTab = 'orders';  // 'orders' | 'trends' | 'holds' | 'compare' | 'returns' | 'prices'
   let trendsRange = 3;       // how many months to show, this one included
   const excludedTrendsPeople = new Set();
   let trendsSortBy = 'month'; // 'month' | 'orders' | 'total'
@@ -437,7 +437,7 @@
 
   // The button says what it will read, which depends on the tab.
   function labelScanButton() {
-    $('footer').classList.toggle('no-scan', activeTab === 'holds');
+    $('footer').classList.toggle('no-scan', ['holds', 'compare'].includes(activeTab));
     if (scanning) return;
     const label = { orders: `Update ${shortMonth(viewMonth)}`, trends: `Update ${trendsRange} months`, returns: 'Update returns', prices: `Update ${CartWatchViews.pricesRange()} months` }[activeTab];
     $('scan-label').textContent = label || `Update ${shortMonth(currentYearMonth())}`;
@@ -518,7 +518,7 @@
   }
 
   function clearData() {
-    showConfirm('Clear all your orders, Buy later items, settings and budget? This cannot be undone.', 'Clear everything', doClearData);
+    showConfirm('Clear all your orders, Buy later and Compare items, settings and budget? This cannot be undone.', 'Clear everything', doClearData);
   }
 
   function doClearData() {

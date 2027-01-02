@@ -478,3 +478,30 @@ test('itemAsin: only a product that surely belongs to the item', () => {
   assert.equal(L.itemAsin({ productNames: ['Acme Tea'], asins: [], itemAsins: [null] }, 0), null);
   assert.equal(L.itemAsin({ productName: 'Acme Store' }, 0), null);
 });
+
+test('compare: counts, duplicates, sorting and the best of each', () => {
+  for (const [t, n] of [['(12,345)', 12345], ['12.3K', 12300], ['(1.2M)', 1200000], ['1,23,456 ratings', 123456], ['1 rating', 1], ['4.5 out of 5', null], ['', null], [null, null]]) assert.equal(L.parseCount(t), n, t);
+  const origin = 'https://www.amazon.com';
+  const p = (asin, title, price, score, reviews, stars, x) => ({ asin, origin, title, price, score, reviews, stars, ...x });
+  let list = [];
+  for (const i of [p('B0ACME0001', 'Acme B', 30, 4.5, 100, [70, 10, 10, 5, 5]), p('B0ACME0002', 'acme a', 20, 4.5, 50, [60, 10, 10, 10, 10]), p('B0ACME0001', 'Acme ad', 1, 5, 1, null), p('B0ACME0003', 'Acme C', null, 3, null, null)]) list = L.addCompare(list, i, list.length);
+  assert.deepEqual(list.map(i => i.title), ['Acme B', 'acme a', 'Acme C']);
+  const order = s => L.sortCompare(list, s).map(i => i.asin.slice(-1)).join('');
+  assert.equal(order('price-asc'), '213');
+  assert.equal(order('price-desc'), '123'); // no price stays last
+  assert.equal(order('score-desc'), '123');
+  assert.equal(order('low-asc'), '123');
+  assert.equal(order('name-asc'), '213');
+  assert.deepEqual(L.bestCompare(list), { price: 20, score: 4.5, reviews: 100, low: 10 });
+  assert.equal(L.bestCompare([...list, { ...list[0], origin: 'https://www.amazon.ca', price: 5 }]).price, null);
+  assert.deepEqual(L.bestCompare(list.slice(0, 1)), { price: null, score: null, reviews: null, low: null });
+  const filled = L.fillCompare(list, list[0], { title: 'Acme B2', price: null, seller: 'Acme', soldOut: false }, 9)[0];
+  assert.deepEqual([filled.title, filled.price, filled.seller, filled.readAt], ['Acme B2', 30, 'Acme', 9]);
+  assert.equal(L.fillCompare(list, list[0], { soldOut: true, price: 30 })[0].price, null);
+});
+
+test('shortFeatures: facts first, else the start of each point', () => {
+  assert.deepEqual(L.shortFeatures({ facts: [['Brand', 'Acme'], ['Connectivity', 'Bluetooth 5.3']], points: ['x'] }), ['Connectivity: Bluetooth 5.3']);
+  assert.deepEqual(L.shortFeatures({ points: ['【60H Playtime】Long battery', '\u2705 Deep bass: loud', 'Fits most ears'] }), ['60H Playtime', 'Deep bass', 'Fits most ears']);
+  assert.deepEqual(L.shortFeatures({}), []);
+});

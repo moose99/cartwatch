@@ -21,7 +21,7 @@
         el('button', { class: 'nav-btn overlay-close', 'aria-label': 'Close', 'data-icon': 'close', 'data-size': '17' })),
       el('div', { class: 'modal-body' }, status, report,
         el('div', { class: 'btn-row' }, start, copy),
-        el('p', { class: 'fine' }, 'Opens your orders, gift card balance, returns, one product and your cart in background tabs, then closes them. It only looks: nothing is clicked, bought or changed. The report has no names, products, prices or order numbers.'))));
+        el('p', { class: 'fine' }, 'Opens your orders, gift card balance, returns, one product, a search and your cart in background tabs, then closes them. It only looks: nothing is clicked, bought or changed. The report has no names, products, prices or order numbers.'))));
   overlay.style.display = 'none';
   document.getElementById('confirm-overlay').before(overlay);
 
@@ -103,6 +103,9 @@
         if (product.good) break;
       }
       add('PRODUCT PAGE', product || { lines: [{ result: 'NOTE', text: 'Not checked, because no product was found on the orders page' }] });
+
+      say('Checking a search...');
+      add('SEARCH RESULTS', await checkPage('search', `${site}/s?k=headphones`));
 
       say('Checking your cart...');
       add('CART PAGE', await checkPage('cart', `${site}/gp/cart/view.html`));

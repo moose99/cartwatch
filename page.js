@@ -2,7 +2,7 @@
 // and Proceed to checkout. If anything here fails, Amazon's own click goes through.
 
 (() => {
-  const L = globalThis.CartWatchLib;
+  const L = globalThis.CartWatchLib, P = globalThis.CartWatchProduct;
   const origin = location.origin;
   if (!L.ORIGINS[origin] || window.top !== window) return;
   if (/\/(your-orders|gp\/css\/order-history|gp\/your-account\/order-history)/.test(location.pathname)) return;
@@ -23,7 +23,7 @@
 
   // --- Storage ---
 
-  const KEYS = { orders: {}, budget: 0, amazonOrigin: null, settings: {}, holds: [], stripMin: false, stripPos: null };
+  const KEYS = { orders: {}, budget: 0, amazonOrigin: null, settings: {}, holds: [], compare: [], stripMin: false, stripPos: null };
 
   function load() {
     chrome.storage.local.get(KEYS, d => {
@@ -282,6 +282,8 @@
     .prod .up { color: var(--over-on-brand); } .prod .down { color: #A9E5C3; }
     .prod .hold { height: 32px; border-radius: 8px; font-size: 13px; }
     .prod div + .hold { margin-top: 8px; }
+    .line { width: 100%; height: 32px; margin-top: 8px; border: 1px solid #5E8277; border-radius: 8px; color: #fff; font-size: 13px; font-weight: 600; }
+    .line:hover { background: #29695A; }
 
     .back { position: fixed; inset: 0; z-index: 2147483600; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(12, 30, 26, .62); font-size: 14px; }
     .dlg { display: flex; flex-direction: column; width: 500px; max-width: 100%; max-height: 100%; border-radius: 20px; overflow: hidden; background: #fff; box-shadow: 0 24px 70px rgba(6, 22, 18, .5); }
@@ -409,7 +411,8 @@
     const s = state.summary;
     const product = readProduct();
     lastProductKey = productKey(product);
-    if (!s && !product) return;
+    const comparing = state.compare.length;
+    if (!s && !product && !(comparing && document.querySelector(P.CARD))) return;
 
     const over = s && s.remaining < 0;
     if (state.stripMin) {
@@ -429,6 +432,7 @@
         budgetBar(L.budgetParts(s.spent, s.budget), `Spending is ${Math.round(s.pct)}% of the budget`));
     }
     if (product) box.append(productPanel(product));
+    if (comparing) box.append(el('button', { class: 'line open', title: 'Open the Compare tab', onclick: () => send({ type: 'openCompare' }) }, comparing === 1 ? '1 product in Compare' : `Compare ${comparing} products`));
     showStrip(box);
   }
 
@@ -455,7 +459,20 @@
     } else {
       wrap.append(el('button', { class: 'main hold', onclick: () => openDialog({ kind: 'hold', product: p }) }, 'Add to Buy later'));
     }
+    if (!state.compare.some(i => L.sameCompare(i, { asin: p.asin, origin }))) {
+      wrap.append(el('button', { class: 'line cmp', onclick: () => addToCompare(p) }, 'Add to Compare'));
+    }
     return wrap;
+  }
+
+  // The page is already open, so its details are read from it right away.
+  function addToCompare(p) {
+    if (!connected()) return;
+    const item = { asin: p.asin, origin, symbol, title: p.title, price: p.price }, details = P.readDetails(document);
+    P.change(all => {
+      const added = L.addCompare(all, item);
+      return details?.stars ? L.fillCompare(added, item, details) : added;
+    });
   }
 
   const productKey = p => (p ? `${p.asin}|${p.price}` : '');

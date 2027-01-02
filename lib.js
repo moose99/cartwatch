@@ -21,6 +21,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     pauseMin: 15,       // only pause at or above this price, over budget or not
     pauseAt: 75,        // only pause once spending would reach this percent of the budget
     pauseSeconds: 10,   // wait before "Buy anyway" can be clicked
+    compare: true,      // show a Compare button on each search result
     autoRefresh: true,  // refresh order totals in the background while on Amazon
   };
 
@@ -547,6 +548,67 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return null;
   }
 
+  // --- Compare ---
+
+  // "(12,345)", "12,345 ratings" or "12.3K" as a number. Anything else is null.
+  function parseCount(text) {
+    const m = String(text || '').trim().match(/^\(?(\d[\d,]*(?:\.\d+)?)\s*([KM])?\+?\)?(?:\s*(?:global\s+)?(?:ratings?|reviews?))?$/i);
+    return m ? Math.round(parseFloat(m[1].replace(/,/g, '')) * ({ K: 1e3, M: 1e6 }[m[2]?.toUpperCase()] || 1)) : null;
+  }
+
+  // stars: the percent of reviews with 5, 4, 3, 2 and 1 stars. Low means 1 or 2.
+  const lowReviews = item => (item.stars ? item.stars[3] + item.stars[4] : null);
+  const sameCompare = (a, b) => a.asin === b.asin && a.origin === b.origin;
+
+  // The same product can be listed twice in a search, as an ad and as a result, with
+  // different links. Amazon's product number is the same, so it is only added once.
+  function addCompare(list, item, now = Date.now()) {
+    return list.some(i => sameCompare(i, item)) ? list : [...list, { ...item, title: cleanTitle(item.title), addedAt: now }];
+  }
+
+  // Puts what a product page said into the list. What it didn't say stays as it was.
+  function fillCompare(list, item, details, now = Date.now()) {
+    const known = Object.fromEntries(Object.entries(details).filter(([, v]) => v !== null));
+    if (details.soldOut) known.price = null;
+    return list.map(i => (sameCompare(i, item) ? { ...i, ...known, readAt: now } : i));
+  }
+
+  const COMPARE_FIELDS = { price: i => i.price, score: i => i.score, reviews: i => i.reviews, low: lowReviews, seller: i => i.seller, name: i => i.title, added: i => i.addedAt };
+
+  // sort: a field and a direction, such as "price-asc". What isn't known goes last either way.
+  function sortCompare(list, sort) {
+    const [field, dir] = sort.split('-'), get = COMPARE_FIELDS[field], sign = dir === 'desc' ? -1 : 1;
+    return [...list].sort((a, b) => {
+      const x = get(a) ?? null, y = get(b) ?? null;
+      if (x === null || y === null) return (x === null) - (y === null) || a.addedAt - b.addedAt;
+      return sign * (typeof x === 'string' ? x.localeCompare(y, undefined, { sensitivity: 'base', numeric: true }) : x - y) || a.addedAt - b.addedAt;
+    });
+  }
+
+  // The best price, score, number of reviews and share of low reviews, or null where there
+  // is nothing to point out. Prices from different Amazon sites can't be compared.
+  function bestCompare(list) {
+    const best = (field, pick) => {
+      const all = list.map(i => COMPARE_FIELDS[field](i) ?? null).filter(v => v !== null);
+      return new Set(all).size > 1 ? pick(...all) : null;
+    };
+    return {
+      price: new Set(list.map(i => i.origin)).size > 1 ? null : best('price', Math.min),
+      score: best('score', Math.max), reviews: best('reviews', Math.max), low: best('low', Math.min),
+    };
+  }
+
+  // The few words that say what a product can do. Its own table of facts is easiest to
+  // compare; without one, the start of each point in its description.
+  function shortFeatures(item, max = 4) {
+    const facts = (item.facts || []).filter(([k]) => !/^(brand|colou?r|model name|manufacturer)$/i.test(k));
+    if (facts.length) return facts.slice(0, max).map(([k, v]) => `${k}: ${shortTitle(v, 40)}`);
+    return (item.points || []).slice(0, max).map(p => {
+      const t = p.replace(/^[^\p{L}\p{N}]+/u, '');
+      return t.match(/^([^:】\]]{3,50})[:】\]]/)?.[1].trim() || shortTitle(t, 50);
+    });
+  }
+
   // --- Wording and bars ---
 
   function fmtWhole(symbol, n) {
@@ -758,6 +820,7 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     parseReturn, returnAmount, mergeReturns, applyReturns,
     asinFromUrl, itemAsin, nameMatches, matchItemPrices, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
     isBuyNowLabel, isAddToDeliveryLabel, reachesLimit, shouldPause, shortTitle, cleanTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
+    parseCount, lowReviews, addCompare, fillCompare, sortCompare, bestCompare, shortFeatures, sameCompare,
     categorize, isReload, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();
