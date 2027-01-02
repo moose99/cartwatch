@@ -122,16 +122,15 @@ const srv = https
   await pop.goto(`chrome-extension://${id}/popup.html`);
   await new Promise(r => setTimeout(r, 1500));
   await idle();
-  await pop.click('#budget-edit');
-  await pop.fill('#budget-input', '400');
-  await pop.press('#budget-input', 'Enter');
-  await wait(async () => ((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1] === '$296.50');
+  await pop.fill('#welcome-input', '300');
+  await pop.press('#welcome-input', 'Enter');
+  await wait(async () => ((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1] === '$296.50');
   ok('first scan and total: $296.50 (partial refund included)');
   await pop.screenshot({ path: OUT + '/1-orders.png' });
   // refund issued, order count unchanged
   orders[3].extra = '<div>Refund total: $61.00</div>';
   await pop.click('#scan-btn');
-  await wait(async () => ((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1] === '$235.50');
+  await wait(async () => ((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1] === '$235.50');
   await idle();
   ok('refund found although order count is unchanged');
   // product page
@@ -169,7 +168,7 @@ const srv = https
   ok('quantity counted');
   await a.click('.days button:nth-child(3)');
   await a.waitForFunction(() =>
-    document.querySelector('#cartwatch-root').shadowRoot.querySelector('.prod').textContent.includes('On hold until'),
+    document.querySelector('#cartwatch-root').shadowRoot.querySelector('.prod').textContent.includes('In Buy later. Reminder'),
   );
   ok('2 week hold saved');
   await a.goto('https://www.amazon.com/gp/cart/view.html');
@@ -180,7 +179,7 @@ const srv = https
   await a.screenshot({ path: OUT + '/3-cart.png' });
   await a.click('.skip');
   assert(a.url().includes('cart'));
-  ok('cart paused and Go back stays');
+  ok('cart paused and Cancel checkout stays');
   await a.goto('https://www.amazon.com/Dog/dp/B0DOGFOOD1');
   await a.waitForSelector('.prod');
   assert((await a.innerText('.prod')).includes('$42.10'));
@@ -201,8 +200,11 @@ const srv = https
   console.log('     due strip:', (await a.innerText('.prod')).replace(/\n/g, ' | '));
   await a.screenshot({ path: OUT + '/4-due.png' });
   await a.click('#buy-now-button');
+  await a.waitForSelector('.dlg');
+  await a.waitForSelector('.any:not([disabled])');
+  await a.click('.any');
   await a.waitForURL('**/bought*');
-  ok('no pause once the wait is over');
+  ok('over budget, an item pauses after its reminder too');
   await set({
     holds: [
       ...holds,
@@ -230,7 +232,8 @@ const srv = https
   await pop.screenshot({ path: OUT + '/6-returns.png' });
   ok('return from last month is waiting for refund');
   await pop.click('[data-tab=prices]');
-  await pop.click('#prices-scan');
+  await pop.click('#tab-prices [data-months="12"]');
+  await pop.click('#scan-btn');
   await pop.waitForTimeout(1500);
   await idle();
   await pop.waitForTimeout(500);

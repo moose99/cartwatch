@@ -8,17 +8,18 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // pauseMin: the smallest purchase worth pausing for, unless the user picks their own.
   // balancePage: whether the site has a gift card balance page. India uses Amazon Pay.
   const ORIGINS = {
-    'https://www.amazon.com':    { symbol: '$', label: 'USD', pauseMin: 25, balancePage: true },
-    'https://www.amazon.co.uk':  { symbol: '£', label: 'GBP', pauseMin: 20, balancePage: true },
-    'https://www.amazon.ca':     { symbol: '$', label: 'CAD', pauseMin: 35, balancePage: true },
-    'https://www.amazon.com.au': { symbol: '$', label: 'AUD', pauseMin: 35, balancePage: true },
-    'https://www.amazon.in':     { symbol: '₹', label: 'INR', pauseMin: 1000, balancePage: false },
+    'https://www.amazon.com':    { symbol: '$', label: 'USD', pauseMin: 15, balancePage: true },
+    'https://www.amazon.co.uk':  { symbol: '£', label: 'GBP', pauseMin: 10, balancePage: true },
+    'https://www.amazon.ca':     { symbol: '$', label: 'CAD', pauseMin: 20, balancePage: true },
+    'https://www.amazon.com.au': { symbol: '$', label: 'AUD', pauseMin: 20, balancePage: true },
+    'https://www.amazon.in':     { symbol: '₹', label: 'INR', pauseMin: 1500, balancePage: false },
   };
 
   const DEFAULT_SETTINGS = {
     strip: true,        // show the budget strip on Amazon pages
-    pause: true,        // pause at Buy Now and Proceed to checkout
-    pauseMin: 25,       // only pause at or above this price, over budget or not
+    pause: true,        // pause at Buy Now, Add to delivery and Proceed to checkout
+    pauseMin: 15,       // only pause at or above this price, over budget or not
+    pauseAt: 75,        // only pause once spending would reach this percent of the budget
     pauseSeconds: 10,   // wait before "Buy anyway" can be clicked
     autoRefresh: true,  // refresh order totals in the background while on Amazon
   };
@@ -125,7 +126,6 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // balance is tried first, because its refund always goes back to the balance.
   function matchBalance(orders, entries) {
     const list = Object.values(orders || {}).filter(o => o.id && o.date), byId = new Map(list.map(o => [o.id, o]));
-    const cents = n => Math.round((n || 0) * 100);
     const paid = {}, back = {}, settled = new Set();
     for (const e of entries) if (e.kind === 'used' && e.orderId) paid[e.orderId] = (paid[e.orderId] || 0) + cents(e.amount);
     const daysAfter = (o, e) => (Date.parse(e.date) - Date.parse(o.date)) / DAY;
@@ -238,6 +238,15 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return Object.fromEntries(Object.entries(orders || {}).filter(([, o]) => !o.origin || o.origin === origin));
   }
 
+  // An order can be read once before its number has shown up on the page and again with it.
+  // Those are one order, so the copy without a number goes.
+  function withoutDoubles(orders) {
+    const same = (a, b) => a.date === b.date && a.amount === b.amount && (a.origin || '') === (b.origin || '')
+      && JSON.stringify(a.productNames || []) === JSON.stringify(b.productNames || []);
+    const numbered = Object.values(orders).filter(o => o.id);
+    return Object.fromEntries(Object.entries(orders).filter(([, o]) => o.id || !numbered.some(n => same(n, o))));
+  }
+
   // First month a refresh should cover: back to the oldest return still waiting
   // for its refund, but no more than four months.
   function refreshStartMonth(orders, now = new Date()) {
@@ -257,20 +266,104 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return !!o.returnStarted && !o.cancelled && !o.refundComplete && !o.refundUnknown && !(o.refundedAmount > 0);
   }
 
-  function returnsSummary(orders) {
+  const cents = n => Math.round((n || 0) * 100);
+
+  // Amazon's returns page writes dates without a year ("Dec 26"), and they can be a few
+  // days ahead. Takes the year that puts the date closest to today.
+  function parseShortDate(text, now = new Date()) {
+    const M = '((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)';
+    const m = text.match(new RegExp(`\\b(?:${M}\\.? (\\d{1,2})|(\\d{1,2}) ${M})\\b(?:,? (\\d{4})\\b)?`));
+    if (!m) return null;
+    const day = `${m[1] || m[4]} ${m[2] || m[3]}`, y = now.getFullYear();
+    const dates = (m[5] ? [m[5]] : [y - 1, y, y + 1]).map(year => new Date(`${day}, ${year}`)).filter(d => !isNaN(d));
+    return dates.length ? ymd(dates.sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0]) : null;
+  }
+
+  // One entry on Amazon's returns page, from its texts. Money is split by where it went:
+  // to the card (or bank), to the Amazon balance, or not said. Null if it can't be read.
+  function parseReturn({ status, detail = '', price, orderId, itemId, name, url }, now = new Date()) {
+    if (!status || !(name || orderId)) return null;
+    const refunded = /\brefund issued|\breturn complete|\brefund complete|\brefunded\b/i.test(status);
+    const sums = { card: 0, balance: 0, other: 0 };
+    for (const [, n, rest] of detail.matchAll(/[$£₹]\s*(\d[\d,]*(?:\.\d{1,2})?)([^$£₹]*)/g)) {
+      const to = /\b(?:balance|gift card)\b/i.test(rest) ? 'balance' : /\bto your\b/i.test(rest) ? 'card' : 'other';
+      sums[to] += cents(parseAmount(n));
+    }
+    return {
+      orderId: /^[A-Z0-9]{3}-\d{7}-\d{7}$/.test(orderId || '') ? orderId : null,
+      itemId: itemId || null, asin: asinFromUrl(url), name: name || null, price: parseAmount(price),
+      state: /\bcancel/i.test(status) ? 'cancelled' : refunded ? 'refunded' : 'waiting',
+      card: sums.card / 100, balance: sums.balance / 100, other: sums.other / 100,
+      date: refunded ? parseShortDate(detail, now) : null,
+    };
+  }
+
+  const returnAmount = r => (cents(r.card) + cents(r.balance) + cents(r.other)) / 100;
+
+  // Amazon's page only goes back 90 days, so refunds that have dropped off it are kept.
+  function mergeReturns(saved, read) {
+    const key = r => `${r.orderId}|${r.itemId || r.asin || r.name}`, keys = new Set(read.map(key));
+    return [...read, ...(saved || []).filter(r => r.state === 'refunded' && !keys.has(key(r))).map(r => ({ ...r, old: true }))];
+  }
+
+  // Puts what the returns page said on the orders. It only ever adds to what the order list
+  // showed, so it can be applied again after every read of the orders.
+  function applyReturns(orders, origin, items) {
+    const byOrder = new Map();
+    for (const r of items || []) if (r.orderId && r.state !== 'cancelled') byOrder.set(r.orderId, [...(byOrder.get(r.orderId) || []), r]);
+    if (!byOrder.size) return orders;
+    return Object.fromEntries(Object.entries(orders).map(([k, o]) => {
+      const list = byOrder.get(o.id);
+      if (!list || (o.origin && o.origin !== origin) || o.cancelled) return [k, o];
+      const done = list.filter(r => r.state === 'refunded');
+      const sum = field => done.reduce((s, r) => s + cents(r[field]), 0);
+      const card = sum('card'), balance = sum('balance'), all = card + balance + sum('other');
+      if (!done.length) return [k, o.refundedAmount > 0 || o.refundComplete || o.refundUnknown ? o : { ...o, returnStarted: true }];
+      if (!all) return [k, o.refundedAmount > 0 ? o : { ...o, returnStarted: false, refundUnknown: true }];
+
+      const refunded = Math.max(all, cents(o.refundedAmount));
+      // Trust this page on where the money went when it accounts for the whole refund. A full
+      // refund is taken from the order's total, so it can differ a little from what was paid back.
+      let toBalance = cents(o.refundToBalance);
+      if (card + balance >= refunded) toBalance = balance;
+      else if (o.refundComplete && balance === all) toBalance = refunded;
+      else toBalance = Math.max(toBalance, balance);
+      const { refundToBalance, ...rest } = o;
+      return [k, { ...rest, returnStarted: false, refundUnknown: false, refundedAmount: refunded / 100, ...(toBalance && { refundToBalance: toBalance / 100 }) }];
+    }));
+  }
+
+  // Returns waiting for a refund, and the ones refunded. An order that is on Amazon's
+  // returns page is listed by item, from there. items: what was saved from that page.
+  function returnsSummary(orders, items = []) {
+    const byId = new Map(Object.values(orders || {}).filter(o => o.id).map(o => [o.id, o]));
+    // The order list may have been read later and know that a refund has since come.
+    const listed = items.filter(r => r.state !== 'cancelled' && !(r.state === 'waiting' && byId.get(r.orderId)?.refundComplete));
+    const onPage = new Set(listed.map(r => r.orderId));
+    const waiting = listed.filter(r => r.state === 'waiting'), done = listed.filter(r => r.state === 'refunded');
     const byDate = (a, b) => b.date.localeCompare(a.date);
-    const all = Object.values(orders || {}).filter(o => o.date && !o.cancelled);
+    const all = Object.values(orders || {}).filter(o => o.date && !o.cancelled && !(o.id && onPage.has(o.id)));
     const pending = all.filter(isReturnPending).sort(byDate);
     const refunded = all.filter(o => o.refundedAmount > 0 || o.refundUnknown).sort(byDate);
     return {
+      waiting, done,
       pending,
       refunded,
-      pendingTotal: pending.reduce((s, o) => s + (o.amount || 0), 0),
-      refundedTotal: refunded.reduce((s, o) => s + (o.refundedAmount || 0), 0),
+      pendingTotal: pending.reduce((s, o) => s + (o.amount || 0), 0) + waiting.reduce((s, r) => s + (returnAmount(r) || r.price || 0), 0),
+      refundedTotal: refunded.reduce((s, o) => s + (o.refundedAmount || 0), 0) + done.reduce((s, r) => s + returnAmount(r), 0),
     };
   }
 
   // --- Products and repeat purchases ---
+
+  // The product an order's item links to, or null if that isn't known for sure. Orders read by
+  // earlier versions have only a list of products, without repeats, and items being returned
+  // were moved to the front of the names.
+  function itemAsin(order, i) {
+    const n = order.productNames?.length, { itemAsins, asins } = order;
+    if (n && itemAsins?.length === n) return itemAsins[i] || null;
+    return n && asins?.length === n && (n === 1 || !order.returnStarted) ? asins[i] || null : null;
+  }
 
   function asinFromUrl(url) {
     const m = String(url || '').match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?=[/?#]|$)/i);
@@ -278,6 +371,18 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   }
 
   const nameKey = n => n.toLowerCase().replace(/\s+/g, ' ').trim();
+
+  // Whether a name has every word of a search in it, in any order. An empty search fits all.
+  const nameMatches = (name, query) => nameKey(query).split(' ').every(w => nameKey(name || '').includes(w));
+
+  // Finds the price of each of an order's items, given what its own page listed. Gives null
+  // where there is no sure match. The order list may cut a long name short.
+  function matchItemPrices(names, items) {
+    const left = [...(items || [])], bare = n => nameKey(n).replace(/\s*(?:\.{3}|…)$/, '');
+    const take = test => { const i = left.findIndex(test); return i < 0 ? null : left.splice(i, 1)[0]; };
+    const exact = names.map(n => take(i => nameKey(i.name) === nameKey(n)));
+    return names.map((n, k) => exact[k] || (bare(n).length >= 20 ? take(i => bare(i.name).startsWith(bare(n)) || bare(n).startsWith(bare(i.name)) && bare(i.name).length >= 20) : null));
+  }
 
   // Finds products bought more than once and how their price moved. Order history
   // only shows order totals, so only single-product orders can be compared.
@@ -332,17 +437,19 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
 
   // Every typed word has to appear somewhere in the name, in any order.
   function filterItems(items, { query = '', sort = 'increase', subsOnly = false } = {}) {
-    const words = nameKey(query).split(' ').filter(Boolean);
-    const out = items.filter(i => (!subsOnly || i.subscribed) && words.every(w => nameKey(i.name).includes(w)));
+    const out = items.filter(i => (!subsOnly || i.subscribed) && nameMatches(i.name, query));
     return sort === 'name' ? out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })) : out;
   }
 
   // Jumps too big to be a real price change: more than three times up or down is
-  // usually another size or count. Gift card reloads are any amount you choose.
-  const isReload = name => /\b(?:amazon balance|gift card|egift|reload)\b/i.test(name);
+  // usually another size or count. Gift cards and balance reloads are left out altogether,
+  // because they are any amount you choose. A search still finds them.
+  // Money rather than a product, so its price says nothing.
+  const isReload = name => /\b(?:amazon balance|gift card(?! (?:holder|box|envelope|bag|tin))|egift|reload)\b/i.test(name);
   function splitUnlikely(items) {
-    const odd = i => { const r = 1 + i.changePct / 100; return r > 3 || r < 1 / 3 || isReload(i.name); };
-    return { regular: items.filter(i => !odd(i)), setAside: items.filter(odd) };
+    const odd = i => { const r = 1 + i.changePct / 100; return r > 3 || r < 1 / 3; };
+    const products = items.filter(i => !isReload(i.name));
+    return { regular: products.filter(i => !odd(i)), setAside: products.filter(odd) };
   }
 
   // Worth showing: at least 2% and ten cents (or pence, or paise) up or down.
@@ -479,22 +586,60 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     return t.length <= 300 && /^buy (it )?now\b(?!,? pay)/i.test(t);
   }
 
-  function shouldPause({ settings, price, hold }) {
+  // Amazon's one-tap order: it goes into a delivery already on its way, with no checkout page.
+  // Not "FREE delivery", "Add delivery instructions" or "Added to delivery".
+  function isAddToDeliveryLabel(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    return t.length <= 300 && /^add to (your )?((next|upcoming) )?delivery\b(?! (instructions?|address|notes?|options?|preferences)\b)/i.test(t);
+  }
+
+  // Whether a purchase would bring the month's spending to the given percent of the
+  // budget or past it. Without a price, only what is already spent counts. Compared in
+  // whole cents. At 0 percent every purchase does.
+  function reachesLimit(summary, price, percent) {
+    if (!summary) return false; // no budget set, or it belongs to another Amazon site
+    const spent = summary.budget - summary.remaining + (price ?? 0);
+    return percent <= 0 || Math.round(spent * 100) >= Math.round(summary.budget * percent);
+  }
+
+  function shouldPause({ settings, price, summary }) {
     if (!settings.pause) return false;
-    if (hold?.status === 'due') return false; // the wait is over, let it through
-    if (hold?.status === 'waiting') return true;
-    if (price == null) return true;
-    return price >= settings.pauseMin;
+    if (price != null && price < settings.pauseMin) return false;
+    return reachesLimit(summary, price, settings.pauseAt);
+  }
+
+  // days: when to remind, or null for no reminder.
+  // The cart can hold a name twice, the second time cut short, with "Opens in a new tab"
+  // after it for screen readers. Returns the name once, with nothing added.
+  function cleanTitle(title) {
+    const t = String(title || '').replace(/\s+/g, ' ').replace(/\s*Opens in a new (?:tab|window)\.?\s*$/i, '').trim();
+    for (let i = t.indexOf(t.slice(0, 8), 8); i > 0; i = t.indexOf(t.slice(0, 8), i + 1)) {
+      const once = t.slice(0, i).trim(), again = t.slice(i).replace(/\s*(?:…|\.{3})$/, '').trim();
+      if (again.length * 2 >= Math.min(once.length, 60) && once.startsWith(again)) return once;
+    }
+    return t;
   }
 
   function makeHold({ asin, title, price, symbol, origin, days }, now = Date.now()) {
     return {
-      id: `${asin}_${now}`, asin, title, price: price ?? null, symbol, origin,
+      id: `${asin}_${now}`, asin, title: cleanTitle(title), price: price ?? null, symbol, origin,
       url: `${origin}/dp/${asin}`,
-      addedAt: now, dueAt: now + days * DAY,
+      addedAt: now, dueAt: days === null ? null : now + days * DAY,
       status: 'waiting', // waiting | due | bought | skipped
       priceNow: null, checkedAt: null,
     };
+  }
+
+  // Amazon's product names run on for lines. Keeps as many whole parts as fit, such as
+  // "Acme Whey Bars, Cookies & Creme", or else cuts between words.
+  function shortTitle(title, max = 50) {
+    const t = String(title || '').replace(/\s+/g, ' ').trim();
+    if (t.length <= max) return t;
+    const ends = [...t.matchAll(/, | [-–|] | \(/g)].map(m => m.index).filter(i => i >= 15 && i <= max);
+    if (ends.length) return t.slice(0, ends[ends.length - 1]);
+    const cut = t.slice(0, max - 2);
+    const words = cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut;
+    return `${words.replace(/( (with|for|and|of|the|a|an|in|to|&)|[\s,–-])+$/i, '')}...`;
   }
 
   function activeHold(holds, asin) {
@@ -510,7 +655,8 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
     for (const h of skipped.values()) totals[h.symbol] = (totals[h.symbol] || 0) + (h.price || 0);
     return {
       due: by('due').sort((a, b) => a.dueAt - b.dueAt),
-      waiting: by('waiting').sort((a, b) => a.dueAt - b.dueAt),
+      // Items without a reminder come last, newest first.
+      waiting: by('waiting').sort((a, b) => (a.dueAt === null) - (b.dueAt === null) || (a.dueAt === null ? b.addedAt - a.addedAt : a.dueAt - b.dueAt)),
       skippedCount: skipped.size,
       skippedTotals: totals,
     };
@@ -534,12 +680,12 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   // Opens a pre-filled Google Calendar event at 9:00 on the due date.
   function calendarUrl(hold) {
     const day = ymd(new Date(hold.dueAt)).replace(/-/g, '');
-    const price = hold.price != null ? ` Price when held: ${fmtMoney(hold.symbol, hold.price)}.` : '';
+    const price = hold.price != null ? ` Price when added: ${fmtMoney(hold.symbol, hold.price)}.` : '';
     const params = new URLSearchParams({
       action: 'TEMPLATE',
       text: `Still want this? ${hold.title.slice(0, 80)}`,
       dates: `${day}T090000/${day}T091500`,
-      details: `You put this on hold with CartWatch.${price}\n${hold.url}`,
+      details: `You added this to Buy later in CartWatch.${price}\n${hold.url}`,
     });
     return `https://calendar.google.com/calendar/render?${params}`;
   }
@@ -608,10 +754,11 @@ globalThis.CartWatchLib = globalThis.CartWatchLib || (() => {
   return {
     DAY, LOCALE, ORIGINS, DEFAULT_SETTINGS, settingsFor, balanceKind, balanceKey, mergeBalance, matchBalance, applyBalance, refundedToCard, fullPrice,
     ymd, offsetMonth, parseOrderDate, parseAmount, fmtMoney, sumRefunds, isFreeOfCharge, netAmount, budgetSummary,
-    monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, refreshStartMonth, isReturnPending, returnsSummary,
-    asinFromUrl, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
-    isBuyNowLabel, shouldPause, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
-    categorize, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
+    monthKey, monthIsFresh, monthIsSettled, skipSettled, scanProgress, unreadMonths, monthIsCovered, ordersForSite, withoutDoubles, refreshStartMonth, isReturnPending, returnsSummary,
+    parseReturn, returnAmount, mergeReturns, applyReturns,
+    asinFromUrl, itemAsin, nameMatches, matchItemPrices, repeatItems, filterItems, lastPurchase, similarSearchUrl, parsePriceFromHtml,
+    isBuyNowLabel, isAddToDeliveryLabel, reachesLimit, shouldPause, shortTitle, cleanTitle, makeHold, activeHold, holdsSummary, markBought, heldAsinsOrdered, calendarUrl,
+    categorize, isReload, splitUnlikely, priceMoved, fmtWhole, untilText, budgetParts, cartTotalFromText, exportTable, orderUrl, toCsv, toTsv,
   };
 })();
 

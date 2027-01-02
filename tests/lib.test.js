@@ -52,6 +52,16 @@ test('an export month counts as complete only if read after it ended', () => {
   assert.equal(L.monthIsCovered('2027-01', { at: now - 48 * 3600e3 }, now), false);
 });
 
+test('an order read with and without its number counts once', () => {
+  const o = { date: '2026-12-06', amount: 17.96, productNames: ['Acme Game Card'], origin: 'https://www.amazon.com' };
+  const keep = list => Object.keys(L.withoutDoubles(Object.fromEntries(list.map((x, i) => [i, x]))));
+  assert.deepEqual(keep([o, { ...o, id: '1' }]), ['1']);
+  assert.deepEqual(keep([{ ...o, id: '1' }, { ...o, id: '2' }]), ['0', '1']); // two real orders
+  assert.deepEqual(keep([o, { ...o, id: '1', amount: 18 }]), ['0', '1']);
+  assert.deepEqual(keep([o, { ...o, id: '1', productNames: ['Acme Tea'] }]), ['0', '1']);
+  assert.deepEqual(keep([o]), ['0']);
+});
+
 test('orders are kept apart by Amazon site', () => {
   const orders = { a: { origin: 'https://www.amazon.com' }, b: { origin: 'https://www.amazon.co.uk' }, c: {} };
   assert.deepEqual(Object.keys(L.ordersForSite(orders, 'https://www.amazon.co.uk')), ['b', 'c']);
@@ -117,16 +127,42 @@ test('price is read correctly from real Amazon markup with a list price', () => 
   assert.equal(L.parsePriceFromHtml(html), 262.4);
 });
 
+test('long product names are shortened at a sensible point', () => {
+  const short = L.shortTitle;
+  assert.equal(short('Acme Lamp'), 'Acme Lamp');
+  assert.equal(short('Acme Whey Protein Bars, Cookies & Cream, 2.8 oz bars (Pack of 12), 20g of protein'), 'Acme Whey Protein Bars, Cookies & Cream');
+  assert.equal(short('ACME Blueberry Bars Flavored with 20g Protein, Bars, 2.12 oz, 12 Count'), 'ACME Blueberry Bars Flavored with 20g Protein');
+  assert.equal(short('Acme Brand - Presto Ultra-Strong Premium Paper Towels, 12 Rolls'), 'Acme Brand - Presto Ultra-Strong Premium Paper...');
+  assert.equal(short('Acme Stainless Steel Water Bottle That Comes with the Lid You Want'), 'Acme Stainless Steel Water Bottle That Comes...');
+  assert(short('x'.repeat(200)).length <= 51);
+  assert.equal(short(null), '');
+});
+
 test('when to pause', () => {
   const settings = L.DEFAULT_SETTINGS;
-  const pause = o => L.shouldPause({ settings, ...o });
+  const left = (remaining, budget = 100) => ({ budget, remaining });
+  const pause = o => L.shouldPause({ settings, summary: left(-5), ...o });
   assert.equal(pause({ price: 10 }), false);
-  assert.equal(pause({ price: 25 }), true);
+  assert.equal(pause({ price: 15 }), true);
   assert.equal(pause({ price: null }), true);
-  assert.equal(pause({ price: 24.99 }), false); // small purchases never pause, even over budget
-  assert.equal(pause({ price: 500, hold: { status: 'due' } }), false);
-  assert.equal(pause({ price: 5, hold: { status: 'waiting' } }), true);
+  assert.equal(pause({ price: 14.99 }), false); // small purchases never pause, even over budget
   assert.equal(pause({ price: 500, settings: { ...settings, pause: false } }), false);
+  // Only when it would leave a quarter of the budget or less.
+  assert.equal(pause({ price: 20, summary: left(100) }), false);
+  assert.equal(pause({ price: 20, summary: left(45.01) }), false);
+  assert.equal(pause({ price: 20, summary: left(45) }), true);
+  assert.equal(pause({ price: 33.1, summary: left(100 - 41.9) }), true); // exactly 25 left, despite rounding
+  assert.equal(pause({ price: 120, summary: left(100) }), true);
+  assert.equal(pause({ price: null, summary: left(60) }), false);
+  assert.equal(pause({ price: null, summary: left(25) }), true);
+  // The level can be changed.
+  const at = (pauseAt, price, remaining) => pause({ price, summary: left(remaining), settings: { ...settings, pauseAt } });
+  assert.deepEqual([at(50, 20, 70.01), at(50, 20, 70)], [false, true]);
+  assert.deepEqual([at(100, 20, 20.01), at(100, 20, 20)], [false, true]);
+  assert.deepEqual([at(0, 20, 100), at(0, 20, 150), at(0, 14.99, 100), at(0, null, 100)], [true, true, false, true]);
+  // Without a budget, nothing pauses.
+  assert.equal(pause({ price: 500, summary: null }), false);
+  assert.equal(pause({ price: null, summary: null }), false);
 });
 
 test('holds, totals and the calendar link', () => {
@@ -143,6 +179,13 @@ test('holds, totals and the calendar link', () => {
   assert.deepEqual(bought('2026-12-24'), ['B0ABCDEF12']);
   assert.deepEqual(bought('2026-12-22'), []);
   assert.equal(L.markBought([h], 'https://www.amazon.com', ['B0ABCDEF12'])[0].status, 'bought');
+});
+
+test('an item saved without a reminder comes last', () => {
+  const make = (asin, days, at) => L.makeHold({ asin, title: asin, price: 5, symbol: '$', origin: 'https://www.amazon.com', days }, at);
+  const none = make('none', null, 1000), newer = make('newer', null, 2000);
+  assert.deepEqual([none.dueAt, none.status], [null, 'waiting']);
+  assert.deepEqual(L.holdsSummary([none, make('late', 30, 1000), newer, make('soon', 2, 1000)]).waiting.map(h => h.asin), ['soon', 'late', 'newer', 'none']);
 });
 
 test('export escapes commas, quotes and formulas, and keeps to the range', () => {
@@ -208,13 +251,14 @@ test('frequent items can be searched, sorted and limited to Subscribe & Save', (
   assert.equal(names({ subsOnly: true }, { B000000001: false, B000000002: true }), '2');
 });
 
-test('unlikely price jumps and gift card reloads are set aside', () => {
+test('unlikely price jumps are set aside, and gift cards are left out', () => {
   const item = (name, changePct) => ({ name, changePct });
   const { regular, setAside } = L.splitUnlikely([
     item('Sparkling water', 131), item('Gift bags', 3157), item('Air filter', 675), item('Gift card reload', 0), item('Soap', -80),
   ]);
   assert.deepEqual(regular.map(i => i.name), ['Sparkling water']);
-  assert.equal(setAside.length, 4);
+  assert.deepEqual(setAside.map(i => i.name), ['Gift bags', 'Air filter', 'Soap']);
+  assert(L.isReload('$10 Acme Gift Card [Digital Code]') && !L.isReload('Acme Gift Card Holder, 10 Pack'));
 });
 
 test('price direction follows most items', () => {
@@ -310,9 +354,12 @@ test('money and settings follow each Amazon site', () => {
   assert.equal(L.cartTotalFromText('Subtotal (3 items): ₹1,299'), 1299);
   for (const d of ['21 December 2026', 'December 21, 2026', '21 Dec 2026', '21 Dec. 2026', 'Mon, 21 Dec 2026']) assert.equal(L.parseOrderDate(d), '2026-12-21', d);
   assert.equal(L.parseOrderDate('9 Sept 2026'), '2026-09-09');
-  assert.equal(L.settingsFor('https://www.amazon.in', {}).pauseMin, 1000);
+  // About $15 US everywhere, in round numbers.
+  assert.deepEqual(Object.values(L.ORIGINS).map(o => [o.label, o.pauseMin]), [['USD', 15], ['GBP', 10], ['CAD', 20], ['AUD', 20], ['INR', 1500]]);
+  assert.equal(L.settingsFor('https://www.amazon.in', {}).pauseMin, 1500);
   assert.equal(L.settingsFor('https://www.amazon.in', { pauseMin: 500 }).pauseMin, 500);
-  assert.equal(L.settingsFor('https://www.amazon.com', undefined).pauseMin, 25);
+  assert.equal(L.settingsFor('https://www.amazon.com', undefined).pauseMin, 15);
+  assert.equal(L.settingsFor('https://www.amazon.com', { pauseMin: 25 }).pauseMin, 25); // a saved limit is kept
 });
 
 test('refunds to the Amazon balance are matched to orders and still count as spending', () => {
@@ -355,4 +402,79 @@ test('balance lines read again replace the saved ones without repeats', () => {
 test('buttons that buy right away are recognized by their text', () => {
   for (const t of ['Buy now', ' Buy\n Now ', 'Buy Now with 1-Click', 'Buy now, Acme Soap 96 Pack', 'Buy it now']) assert.equal(L.isBuyNowLabel(t), true, t);
   for (const t of ['', null, 'Add to cart', 'Buy Again', 'Buy now, pay later', 'Auto buy when price drops', 'How to buy now']) assert.equal(L.isBuyNowLabel(t), false, String(t));
+  for (const t of ['Add to delivery', ' Add to\n Delivery ', 'Add to delivery, Acme Cat Food', 'Add to your next delivery', 'Add to delivery Thu, Dec 31']) assert.equal(L.isAddToDeliveryLabel(t), true, t);
+  for (const t of ['', null, 'Add to cart', 'FREE delivery Thu, Dec 31', 'Added to delivery', 'Add delivery instructions', 'Add to delivery instructions', 'Arrives with upcoming delivery', 'Buy now', 'How to add to delivery']) assert.equal(L.isAddToDeliveryLabel(t), false, String(t));
+});
+
+test('entries on the returns page are read, with where the money went', () => {
+  const now = new Date(2026, 11, 26), id = '112-0000001-0000001';
+  const read = (status, detail, x = {}) => L.parseReturn({ status, detail, price: '$20.00', orderId: id, itemId: 'i1', name: 'Acme Lamp', url: 'https://www.amazon.com/x/dp/B0ACME0001', ...x }, now);
+  const sums = r => [r.state, r.card, r.balance, r.other, r.date];
+  assert.deepEqual(read('Refund issued', '$1,022.55 will be credited to your Visa by Dec 28'),
+    { orderId: id, itemId: 'i1', asin: 'B0ACME0001', name: 'Acme Lamp', price: 20, state: 'refunded', card: 1022.55, balance: 0, other: 0, date: '2026-12-28' });
+  assert.deepEqual(sums(read('Return complete', '$9.99 is credited to your Amazon Balance on Dec 12')), ['refunded', 0, 9.99, 0, '2026-12-12']);
+  assert.deepEqual(sums(read('Return complete', '£5.00 is credited to your Visa on 3 Jan £2.50 is credited to your Gift Card balance on 3 Jan')), ['refunded', 5, 2.5, 0, '2027-01-03']);
+  assert.deepEqual(sums(read('Refund issued', "You don't need to return the item")), ['refunded', 0, 0, 0, null]);
+  assert.deepEqual(sums(read('Return started', 'Drop off by Dec 30')), ['waiting', 0, 0, 0, null]);
+  assert.equal(read('Return cancelled', '').state, 'cancelled');
+  assert.equal(read('', '$5.00'), null);
+  assert.equal(read('Refund issued', '', { orderId: 'nope' }).orderId, null);
+  assert.equal(L.parseReturn({ status: 'Refund issued', detail: '$5 is credited to your Visa on Dec 30', orderId: id }, new Date(2027, 0, 5)).date, '2026-12-30');
+});
+
+test('refunds from the returns page change spending only when they went to the card', () => {
+  const O = 'https://www.amazon.com';
+  const o = (id, amount, x = {}) => ({ [id]: { id, date: '2026-12-01', amount, refundedAmount: 0, origin: O, ...x } });
+  const r = (orderId, x) => ({ orderId, itemId: 'i', state: 'refunded', card: 0, balance: 0, other: 0, price: 10, ...x });
+  const orders = {
+    ...o('card', 50), ...o('balance', 50), ...o('two', 90, { refundUnknown: true }), ...o('known', 22.55, { refundedAmount: 22.55, refundComplete: true }),
+    ...o('noamount', 14), ...o('wait', 30), ...o('shipping', 25, { refundedAmount: 25, refundComplete: true }), ...o('wrong', 15, { refundedAmount: 15, refundToBalance: 15 }), ...o('other', 5),
+  };
+  const items = [r('card', { card: 20 }), r('balance', { balance: 20 }), r('two', { card: 30 }), r('two', { itemId: 'j', balance: 10 }), r('known', { card: 22.55 }),
+    r('noamount', {}), r('wait', { state: 'waiting' }), r('shipping', { balance: 21 }), r('wrong', { card: 15 }), r('other', { state: 'cancelled' })];
+  const a = L.applyReturns(orders, O, items), net = Object.fromEntries(Object.entries(a).map(([k, v]) => [k, L.netAmount(v)]));
+  assert.deepEqual(net, { card: 30, balance: 50, two: 60, known: 0, noamount: 14, wait: 30, shipping: 25, wrong: 0, other: 5 });
+  assert.deepEqual([a.wait.returnStarted, a.noamount.refundUnknown, a.two.refundUnknown, a.other.returnStarted], [true, true, false, undefined]);
+  assert.deepEqual(L.applyReturns(a, O, items), a, 'applying it twice changes nothing');
+  assert.equal(L.applyReturns(orders, 'https://www.amazon.ca', items).card.refundedAmount, 0);
+
+  const s = L.returnsSummary(a, items);
+  assert.deepEqual([s.waiting.length, s.done.length, s.pending.length, s.refunded.length], [1, 8, 0, 0]);
+  assert.equal(s.pendingTotal, 10);
+  assert.equal(Math.round(s.refundedTotal * 100) / 100, 138.55);
+});
+
+test('refunds that drop off the returns page are kept', () => {
+  const r = (itemId, state = 'refunded') => ({ orderId: 'x', itemId, state });
+  const all = L.mergeReturns([r('a'), r('b'), r('c', 'waiting')], [r('b'), r('d')]);
+  assert.deepEqual(all.map(i => [i.itemId, !!i.old]), [['b', false], ['d', false], ['a', true]]);
+});
+
+test('item prices are matched to the names in an order, and never guessed', () => {
+  const i = (name, price, count = 1) => ({ name, price, count });
+  const match = (names, items) => L.matchItemPrices(names, items).map(x => x && x.price);
+  assert.deepEqual(match(['Acme Lamp', 'Acme Tea'], [i('Acme Tea', 5), i('acme  lamp', 9)]), [9, 5]);
+  assert.deepEqual(match(['Acme Tea', 'Acme Tea'], [i('Acme Tea', 5), i('Acme Tea', 6)]), [5, 6]);
+  assert.deepEqual(match(['Acme Protein Bars, Caramel, 12...', 'Acme Mug'], [i('Acme Protein Bars, Caramel, 12 Count', 20), i('Acme Mug, Blue', 7)]), [20, null]);
+  assert.deepEqual(match(['Acme Lamp'], undefined), [null]);
+});
+
+test('cleanTitle: a name from the cart is kept once', () => {
+  const name = 'Acme Salmon Variety Pack Wet Cat Food, 4 oz, 12-Pack | 24 single servings, with gravy, made with care';
+  assert.equal(L.cleanTitle(`${name}${name.slice(0, 80)}...\n\n\n          \n   Opens in a new tab`), name);
+  assert.equal(L.cleanTitle(`${name} ${name}`), name);
+  assert.equal(L.cleanTitle('Acme Lamp ShadeAcme Lamp Sh…'), 'Acme Lamp Shade');
+  for (const t of [name, 'Acme Tea', 'Acme Tea Set with Acme Tea Pot', '', 'Tea']) assert.equal(L.cleanTitle(t), t);
+  assert.equal(L.cleanTitle(null), '');
+});
+
+test('itemAsin: only a product that surely belongs to the item', () => {
+  const two = { productNames: ['Acme Tea', 'Acme Pot'], asins: ['B0ACME0001', 'B0ACME0002'] };
+  assert.equal(L.itemAsin(two, 1), 'B0ACME0002');
+  assert.equal(L.itemAsin({ ...two, returnStarted: true }, 1), null);
+  assert.equal(L.itemAsin({ ...two, returnStarted: true, itemAsins: ['B0ACME0002', 'B0ACME0001'] }, 1), 'B0ACME0001');
+  assert.equal(L.itemAsin({ productNames: ['Acme Tea', 'Acme Tea', 'Acme Pot'], asins: two.asins }, 2), null);
+  assert.equal(L.itemAsin({ productNames: ['Acme Tea'], asins: ['B0ACME0001'], returnStarted: true }, 0), 'B0ACME0001');
+  assert.equal(L.itemAsin({ productNames: ['Acme Tea'], asins: [], itemAsins: [null] }, 0), null);
+  assert.equal(L.itemAsin({ productName: 'Acme Store' }, 0), null);
 });

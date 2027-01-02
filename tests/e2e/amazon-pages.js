@@ -72,7 +72,7 @@ const srv = https
   await p.click('#buy-now-button');
   await shot('pause');
   await p.keyboard.press('Escape');
-  await set({ orders: ord(400) });
+  await set({ orders: ord(500) });
   await p.waitForTimeout(300);
   await p.click('#buy-now-button');
   await shot('fits');
@@ -93,7 +93,12 @@ const srv = https
   await go('/x/dp/B0WATCH001');
   await shot('nobudget');
   await p.click('#buy-now-button');
-  await shot('nobudget-pause');
+  await p.waitForTimeout(300);
+  if (await p.locator('.dlg').count()) throw Error('paused without a budget');
+  await p.click('.prod .hold');
+  const box = await p.innerText('.dlg');
+  if (!/When should we remind you\?[^]*It goes in your Buy later list either way[^]*2 days[^]*1 month[^]*No reminder[^]*Never mind/.test(box)) throw Error(box);
+  await p.screenshot({ path: OUT + '/remind.png' });
   await p.click('.days button >> nth=2');
   await set({ budget: 1000, stripMin: false });
   await p.waitForTimeout(300);

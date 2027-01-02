@@ -19,6 +19,9 @@ const pages = {
   '/gc/balance': () => `<table id="gc-balance-ledger-table"><tr><th>Date</th></tr>
     <tr><td>January 2, ${year}</td><td>Gift Card applied to order <a>112-0000001-1234567</a></td><td>-$3.91</td><td>$6.09</td></tr>
     <tr><td>January 1, ${year}</td><td>Gift Card added. Claim code: SECRETCODE</td><td>$10.00</td><td>$10.00</td></tr></table>`,
+  '/your-returns': () => `<div id="returns-history-section-content"><div class="${mode === 'changed' ? 'new-card' : 'item-return-history-card'}">
+    <span class="a-size-medium a-text-bold">Refund issued</span><span class="a-size-base-plus">$41.77 will be credited to your Visa by Jan 9</span>
+    <a href="/acme/dp/B0ACME0001">Acme Secret Lamp</a><a href="/spr/returns/status?orderId=112-0000001-1234567&itemId=x1">View return status</a></div></div>`,
   '/dp/': () => `<h1 id="productTitle">Acme Secret Lamp</h1><div id="${mode === 'changed' ? 'newPriceBox' : 'corePrice_feature_div'}"><span class="a-price"><span class="a-offscreen">$45.00</span></span></div>
     <form action="/bought"><input id="buy-now-button" type="submit" value="Buy Now"></form>`,
   '/gp/cart/view.html': () => mode === 'empty' ? '<h2>Your Amazon Cart is empty</h2>' : `

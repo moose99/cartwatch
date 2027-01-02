@@ -76,10 +76,10 @@ const srv = https
       return page(
         `<h1 id="productTitle">Walnut Lamp</h1><div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">$500.00</span></span></div><input type="hidden" id="ASIN" value="${m[1]}"><form action="/bought"><input id="buy-now-button" type="submit" value="Buy Now"></form>`,
       );
-    if (u.pathname === '/cart')
+    if (['/cart', '/cart/smart-wagon', '/gp/cart/view.html'].includes(u.pathname))
       return page(
         (cart === 'full'
-          ? `<div data-asin="B0CARTAAA1" data-itemtype="active" data-price="99.99" data-quantity="1"><span class="sc-product-title">Acme Whey Protein, Unflavored, 5 lb</span></div><div data-asin="B0CARTBBB2" data-itemtype="active" data-price="24.50" data-quantity="2"><span class="sc-product-title">Pure Maple Syrup, 32 oz</span></div><div data-asin="B0SAVED003" data-itemtype="saved" data-price="5"><span class="sc-product-title">Saved thing</span></div>`
+          ? `<div data-asin="B0CARTAAA1" data-itemtype="active" data-price="99.99" data-quantity="1"><span class="sc-product-title">Acme Whey Protein, Unflavored, 5 lb</span></div><div data-asin="B0CARTBBB2" data-itemtype="active" data-price="24.50" data-quantity="2"><span class="sc-product-title"><span class="a-truncate"><span class="a-truncate-full">Pure Maple Syrup, 32 oz</span><span class="a-truncate-cut">Pure Maple Syr...</span></span>   <span>Opens in a new tab</span></span></div><div data-asin="B0SAVED003" data-itemtype="saved" data-price="5"><span class="sc-product-title">Saved thing</span></div>`
           : '') +
           `<div class="side"><div>Subtotal (3 items): <span class="a-price"><span class="a-offscreen">$148.99</span><span aria-hidden="true">$148<sup>99</sup></span></span></div><form action="/checkout"><input name="proceedToRetailCheckout" type="submit" value="Proceed to checkout"></form></div>`,
       );
@@ -136,6 +136,7 @@ const srv = https
   await load();
   await idle();
   await S(200);
+  await pop.click('#welcome-later');
   await pop.click('#budget-edit');
   await pop.fill('#budget-input', '400');
   await pop.press('#budget-input', 'Enter');
@@ -146,7 +147,7 @@ const srv = https
   assert.equal(b['Wool Socks+Big TV'].refundUnknown, true);
   assert.equal(b['Blue Mug'].refundedAmount, 40);
   assert.equal(b['Hat+Scarf'].refundedAmount, 60);
-  assert.equal(((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1], '$200.00');
+  assert.equal(((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1], '$200.00');
   assert((await pop.textContent('#orders-list')).includes('Partly refunded'));
   ok('#3 one returned item no longer refunds the whole order');
   await pop.screenshot({ path: OUT + '/r1.png' });
@@ -182,14 +183,14 @@ const srv = https
   await idle();
   await S(200);
   assert.equal((await get('amazonOrigin')).amazonOrigin, 'https://www.amazon.co.uk');
-  assert.equal(((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1], '£70.00');
+  assert.equal(((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1], '£70.00');
   ok('#2 stays on amazon.co.uk with no Amazon tab open');
   const a = await ctx.newPage();
   await a.goto('https://www.amazon.com/');
   await load();
   await idle();
   await S(200);
-  assert.equal(((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1], '$200.00');
+  assert.equal(((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1], '$200.00');
   assert.equal(Object.values((await get('orders')).orders).filter(o => o.origin.includes('.uk')).length, 1);
   ok('#7 pounds and dollars are kept apart');
   // 4
@@ -201,7 +202,7 @@ const srv = https
   await load();
   await idle();
   await S(200);
-  assert.equal(((await pop.textContent('#orders-sub')).match(/spent (\S+?\.\d\d)/) || [])[1], '$215.00');
+  assert.equal(((await pop.textContent('#orders-headline')).match(/spent (\S+?\.\d\d)/) || [])[1], '$215.00');
   ok('#4 a new order is found after scanning an older month');
   hits = [];
   await load();
@@ -225,7 +226,10 @@ const srv = https
   await pop.click('#scan-btn');
   await S(300);
   await pop.click('[data-tab=prices]');
-  await pop.click('#prices-scan');
+  await pop.evaluate(() => {
+    const month = L => L.ymd(new Date()).slice(0, 7), L = CartWatchLib;
+    return chrome.runtime.sendMessage({ type: 'startScan', baseUrl: 'https://www.amazon.com', targetMonth: month(L), startMonth: L.offsetMonth(month(L), -12), force: true });
+  });
   await S(300);
   assert(await sw.evaluate(() => pendingScan !== null));
   delay = 300;
@@ -265,6 +269,7 @@ const srv = https
   });
   await pop.click('#more-btn');
   await pop.click('#export-btn');
+  if (now.getMonth() === 0) await pop.selectOption('#export-range', 'last'); // where last month is
   await S(300);
   assert((await pop.textContent('#export-missing-text')).startsWith('1 month in this range has'));
   await pop.screenshot({ path: OUT + '/r3.png' });
@@ -337,12 +342,38 @@ const srv = https
   await S(200);
   console.log('     after: ' + (await a.innerText('.dlg')).replace(/\n+/g, ' | '));
   await a.screenshot({ path: OUT + '/r5.png' });
+  assert.equal(await a.innerText('.dhead h2'), 'Pure Maple Syrup, 32 oz added to Buy later');
+  assert.doesNotMatch(await a.innerText('.dbody'), /open your cart/);
+  assert.match(await a.innerText('.dbody'), /CartWatch will remind you on \w+ \d+\./);
   await a.click('.skip');
   const hs = (await get('holds')).holds;
   assert.equal(hs.length, 1);
   assert.equal(hs[0].price, 24.5);
   assert(a.url().endsWith('/cart'));
   ok('cart: total read, item held for 2 weeks');
+  // The page Amazon shows after "Add to cart" has no "Save for later".
+  await set({ holds: [] });
+  await a.goto('https://www.amazon.com/cart/smart-wagon?ref=x');
+  await a.waitForSelector('.strip');
+  await a.click('[name=proceedToRetailCheckout]');
+  assert.match(await a.innerText('.dlg'), /Cancel checkout[^]*Add an item to Buy later and decide then if you want to buy it/);
+  await a.locator('.items input').nth(0).check();
+  await a.locator('.items input').nth(1).check();
+  assert.match(await a.innerText('.dlg'), /When should we remind you\?/);
+  await a.click('.days .none');
+  await S(200);
+  assert.doesNotMatch(await a.innerText('.dbody'), /remind/);
+  assert.deepEqual((await get('holds')).holds.map(h => h.dueAt), [null, null]);
+  assert.equal(await a.innerText('.dhead h2'), '2 items added to Buy later');
+  assert.match(await a.innerText('.dbody'), /Acme Whey Protein[^]*Pure Maple Syrup[^]*These are still[^]*open your cart and click Amazon's "Save for later" under each one/);
+  await a.screenshot({ path: OUT + '/r5b.png' });
+  await a.click('.skip');
+  await a.waitForURL('https://www.amazon.com/gp/cart/view.html');
+  await a.waitForSelector('.strip');
+  await set({ holds: hs });
+  await a.goto('https://www.amazon.com/cart');
+  await a.waitForSelector('.strip');
+  ok('after "Add to cart": names what is held and opens the cart');
   await a.click('[name=proceedToRetailCheckout]');
   await S(10800);
   assert(a.url().endsWith('/cart'));

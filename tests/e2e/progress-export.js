@@ -46,6 +46,7 @@ https
     ],
   });
   const sw = c.serviceWorkers()[0] || (await c.waitForEvent('serviceworker'));
+  await sw.evaluate(() => chrome.storage.local.set({ budgetAsked: true }));
   const p = await c.newPage(),
     errs = [];
   p.on('pageerror', e => errs.push(e.message));
@@ -74,12 +75,15 @@ https
   };
   console.log('one month:', JSON.stringify((await watch()).map(x => [x[0], Math.round(x[1])])));
   await p.waitForTimeout(300);
-  assert.equal(await p.textContent('#scan-label'), 'Update orders');
+  const month = new Date().toLocaleDateString('en-US', { month: 'long' });
+  assert.equal(await p.textContent('#scan-label'), `Update ${month}`);
   assert(await p.isVisible('#scan-btn .icon'));
   await p.click('[data-tab=prices]');
-  await p.click('#prices-scan');
+  await p.click('#tab-prices [data-months="12"]');
+  await p.click('#scan-btn');
   const s = (await watch()).filter(x => x[0].startsWith('Month'));
   console.log('12 months:', [...new Set(s.map(x => x[0]))].join(', '));
+  assert(s.length && s.every(x => x[0].endsWith(' of 12')), 'counts 12 months, this one included');
   for (let i = 1; i < s.length; i++) assert(s[i][1] >= s[i - 1][1], 'went backward ' + s[i - 1] + ' ' + s[i]);
   await p.waitForTimeout(400);
   await p.setViewportSize({ width: 320, height: 600 });

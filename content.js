@@ -46,20 +46,39 @@
     return Math.max(0, Math.min(10, (getTotalCount() || 0) - start));
   }
 
-  // Amazon fills in the orders one by one after the page loads. Wait until all of them
-  // are readable, or until nothing has changed for two seconds, but at most 8 seconds.
-  function waitForDecryptedOrders(callback) {
+  // Chrome lets a background tab's own timers run only once a second, which would add up over
+  // many pages. The extension's background is not slowed down, so it does the timing. The
+  // tab's own timer is there in case no answer comes.
+  function wait(ms) {
+    return new Promise(done => {
+      setTimeout(done, ms + 1000);
+      try {
+        chrome.runtime.sendMessage({ type: 'wait', ms }, () => { if (!chrome.runtime.lastError) done(); });
+      } catch (e) { /* the extension was reloaded */ }
+    });
+  }
+
+  // Amazon fills in the orders one by one after the page loads. Wait until all of them are
+  // readable and have stopped changing for a moment. An order without a product may still be
+  // filling in, so those get longer. If some never become readable, go on once nothing has
+  // changed for two seconds, but wait at most 8 seconds.
+  async function waitForDecryptedOrders(callback) {
     const start = Date.now();
-    let seen = '', changedAt = start;
-    function check() {
+    let seen = '', changedAt = start, allSince = null;
+    for (;;) {
       const cards = orderCards(), now = Date.now();
       const ready = cards.filter(c => c.querySelector('li.order-header__header-list-item')).length;
-      if (`${ready}/${cards.length}` !== seen) { seen = `${ready}/${cards.length}`; changedAt = now; }
+      const look = `${ready}/${cards.length}/${cards.map(c => c.textContent.length)}`;
+      if (look !== seen) { seen = look; changedAt = now; }
       const all = ready > 0 && ready === cards.length && ready >= expectedCards();
-      if (all || (ready > 0 && now - changedAt > 2000) || now - start > 8000) { callback(); return; }
-      setTimeout(check, 300);
+      allSince = all ? allSince ?? now : null;
+      const named = cards.every(c => c.querySelector('.yohtmlc-product-title a, a[href*="/dp/"], a[href*="/gp/product/"]'));
+      const quiet = now - changedAt;
+      if (all && (quiet >= (named ? 300 : 1000) || now - allSince > 2000)) break;
+      if ((ready > 0 && quiet > 2000) || now - start > 8000) break;
+      await wait(100);
     }
-    setTimeout(check, 600);
+    callback();
   }
 
   // Tells a year with no orders from some other page, such as "confirm you're human".
@@ -115,12 +134,13 @@
     const asins = [...new Set(titleEls.map(el => L.asinFromUrl(el.href)).filter(Boolean))];
     let productName = null;
     let productNames = null;
+    let itemAsins = null; // the product each name links to, in the same order as productNames
     if (titleEls.length > 0) {
-      let names = titleEls.map(el => el.textContent.trim()).filter(Boolean);
+      let items = titleEls.map(el => ({ name: el.textContent.trim(), asin: L.asinFromUrl(el.href) })).filter(i => i.name);
 
       // For multi-item orders, bubble items from a "Return started" shipment block
       // to the front so the badge lands on the correct product.
-      if (names.length > 1) {
+      if (items.length > 1) {
         const returningNames = new Set();
         titleEls.forEach(el => {
           let p = el.parentElement;
@@ -133,15 +153,17 @@
           }
         });
         if (returningNames.size > 0) {
-          names = [
-            ...names.filter(n => returningNames.has(n)),
-            ...names.filter(n => !returningNames.has(n)),
+          items = [
+            ...items.filter(i => returningNames.has(i.name)),
+            ...items.filter(i => !returningNames.has(i.name)),
           ];
         }
       }
 
+      const names = items.map(i => i.name);
       if (names.length > 0) {
         productNames = names;
+        itemAsins = items.map(i => i.asin);
         productName = names.slice(0, 2).join(', ');
         if (names.length > 2) productName += ` +${names.length - 2} more`;
       }
@@ -255,7 +277,7 @@
       return null;
     }
     if (fullRefundIndicator || cancelled) refundedAmount = amount || 0;
-    return { id, date, amount: amount || 0, totalMissing: !totalText, productName, productNames, asins, shipTo, paymentMethod, refundedAmount, refundComplete: fullRefundIndicator, refundUnknown, cancelled, returnStarted, subscribeSave };
+    return { id, date, amount: amount || 0, totalMissing: !totalText, productName, productNames, asins, itemAsins, shipTo, paymentMethod, refundedAmount, refundComplete: fullRefundIndicator, refundUnknown, cancelled, returnStarted, subscribeSave };
   }
 
   function getTotalCount() {

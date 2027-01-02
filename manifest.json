@@ -59,6 +59,39 @@
     },
     {
       "matches": [
+        "https://www.amazon.com/your-orders/order-details*",
+        "https://www.amazon.com/gp/your-account/order-details*",
+        "https://www.amazon.co.uk/your-orders/order-details*",
+        "https://www.amazon.co.uk/gp/your-account/order-details*",
+        "https://www.amazon.ca/your-orders/order-details*",
+        "https://www.amazon.ca/gp/your-account/order-details*",
+        "https://www.amazon.com.au/your-orders/order-details*",
+        "https://www.amazon.com.au/gp/your-account/order-details*",
+        "https://www.amazon.in/your-orders/order-details*",
+        "https://www.amazon.in/gp/your-account/order-details*"
+      ],
+      "js": [
+        "lib.js",
+        "order.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.amazon.com/your-returns*",
+        "https://www.amazon.co.uk/your-returns*",
+        "https://www.amazon.ca/your-returns*",
+        "https://www.amazon.com.au/your-returns*",
+        "https://www.amazon.in/your-returns*"
+      ],
+      "js": [
+        "lib.js",
+        "returns.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://www.amazon.com/*",
         "https://www.amazon.co.uk/*",
         "https://www.amazon.ca/*",

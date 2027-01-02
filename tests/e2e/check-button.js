@@ -1,4 +1,4 @@
-// "Check a Buy now button": describes the button under the mouse, never buys, and has
+// "Check a buy button": describes the button under the mouse, never buys, and has
 // nothing private in the report.
 const { chromium, EXT, OUT, tls } = require('./setup'),
   https = require('https'),
@@ -14,6 +14,7 @@ const PAGES = {
   '/gp/buyagain/Pat-Example': wrap(`${inner}<div class="odd" aria-label="Acme Secret Soap 12345"><button id="t" class="new-buy">Buy now</button></div>`),
   '/odd': wrap(`${inner}<div id="t" class="new-buy" data-code="B0ACME0001">Buy now</div>`),
   '/priced': wrap(`${inner}<span class="a-price"><span class="a-offscreen">$45.67</span>$45</span><span class="a-price" style="display:none"><span class="a-offscreen">$9.11</span></span><button id="t">Buy now</button>`),
+  '/delivery': wrap(`${inner}<span class="a-price"><span class="a-offscreen">$45.67</span>$45</span><button id="t">Add to delivery</button>`),
   '/closed': wrap(`${inner}<x-buy id="t" style="display:block"></x-buy><script>document.querySelector("x-buy").attachShadow({mode:"closed"}).innerHTML = "<button class=hidden-buy style=width:100%>Buy now</button>";</script>`),
   '/frame': wrap('<iframe id="t" src="/inside?name=Pat" style="width:300px;height:200px"></iframe>'),
   '/inside': '<style>button{position:absolute;inset:0}</style><button class="framed-buy">Buy now</button>',
@@ -42,7 +43,7 @@ https
   });
   const sw = c.serviceWorkers()[0] || (await c.waitForEvent('serviceworker'));
   await sw.evaluate(() => { autoRefresh = async () => {}; beginScan = async () => {}; });
-  await sw.evaluate(s => chrome.storage.local.set({ budget: 500, amazonOrigin: s }), SITE);
+  await sw.evaluate(s => chrome.storage.local.set({ budget: 500, amazonOrigin: s, orders: { a: { id: 'a', date: new Date().toLocaleDateString('en-CA'), amount: 450, origin: s } } }), SITE);
   await c.grantPermissions(['clipboard-read', 'clipboard-write']);
   // The CartWatch window is a window of its own, so the Amazon tab stays in front.
   const [w] = await Promise.all([c.waitForEvent('page'), sw.evaluate(() => openWatchWindow())]);
@@ -74,18 +75,19 @@ https
 
   let t = await run('/gp/buyagain/Pat-Example', true);
   assert.match(t, /tried and stopped: yes/);
-  assert.match(t, /Recognized as Buy now: yes[^]*Price: not read[^]*Would pause: yes/);
+  assert.match(t, /Recognized as Buy now or Add to delivery: yes[^]*Price: not read[^]*Budget: would reach the pause level[^]*Would pause: yes/);
   assert.match(t, /1\. button id="t" class="new-buy"/);
   assert.match(t, /Prices are in:\nb class="cost" in div class="cost-box"/);
   await w.click('#button-copy');
   assert.equal(await w.evaluate(() => navigator.clipboard.readText()), t);
   await w.screenshot({ path: OUT + '/check-button.png' });
-  assert.match(await run('/odd'), /Recognized as Buy now: NO[^]*1\. div id="t" class="new-buy".*says Buy now: text/);
+  assert.match(await run('/odd'), /Recognized as Buy now or Add to delivery: NO[^]*1\. div id="t" class="new-buy".*says Buy now: text/);
   t = await run('/priced');
   assert.match(t, /Price: read, high enough[^]*Would pause: yes[^]*before the button, showing, at or above[^]*before the button, hidden, below/);
   assert.match(await w.textContent('#button-overlay [role=status]'), /read the price as \$45\.67/);
-  assert.match(await run('/closed'), /closed part of the page[^]*Recognized as Buy now: NO[^]*1\. button class="hidden-buy"/);
-  assert.match(await run('/frame'), /In a frame: same site[^]*Recognized as Buy now: NO[^]*1\. button class="framed-buy"/);
+  assert.match(await run('/delivery', true), /tried and stopped: yes[^]*Add to delivery: yes[^]*Product: read[^]*Would pause: yes[^]*says Add to delivery: text/);
+  assert.match(await run('/closed'), /closed part of the page[^]*Recognized as Buy now or Add to delivery: NO[^]*1\. button class="hidden-buy"/);
+  assert.match(await run('/frame'), /In a frame: same site[^]*Recognized as Buy now or Add to delivery: NO[^]*1\. button class="framed-buy"/);
   // Clicks work again afterwards.
   await p.click('h2, #t');
   assert.equal(await p.evaluate(() => window.bought), 1);

@@ -6,6 +6,8 @@
 //     the oldest order on the page is at or before the target month.
 //   Phase 'collect'  - linear scan forward from that boundary, collecting target-month
 //     orders, until we hit an order older than the target month.
+//   Phase 'returns'  - only for "Update returns": reads Amazon's Your Returns page.
+//   Phase 'balance'  - reads the gift card balance page, if any order could involve it.
 
 importScripts('lib.js');
 const L = globalThis.CartWatchLib;
@@ -159,16 +161,28 @@ function isStale(s) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startScan') {
-    beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth, { force: !!msg.force, all: !!msg.all }).catch(console.error);
+    beginScan(msg.baseUrl || BASE_URL, msg.targetMonth, msg.startMonth, { force: !!msg.force, all: !!msg.all, returns: !!msg.returns }).catch(console.error);
   }
-  if (msg.type === 'pageScraped' && scanState && scanState.phase !== 'balance' && sender.tab?.id === scanState.tabId) {
+  if (msg.type === 'pageScraped' && scanState && !scanState.extra && sender.tab?.id === scanState.tabId) {
     handlePageScraped(msg).catch(console.error);
   }
   if (msg.type === 'balanceScraped' && scanState?.phase === 'balance' && sender.tab?.id === scanState.tabId) {
     handleBalancePage(msg).catch(console.error);
   }
+  if (msg.type === 'returnsScraped' && scanState?.phase === 'returns' && sender.tab?.id === scanState.tabId) {
+    finishReturns(msg.found, msg.items).catch(console.error);
+  }
   if (msg.type === 'pageLoaded' && scanState && sender.tab?.id === scanState.tabId) {
     armPageTimer(); // it loaded, so give it the full time again to show the orders
+    scanState.loadMs += Date.now() - scanState.askedAt;
+    if (scanState.phase === 'discover' && !scanState.pages && !scanState.loaded) {
+      scanState.loaded = true;
+      chrome.storage.local.set({ scanStatus: runningStatus() });
+    }
+  }
+  if (msg.type === 'wait') { // the scan tab's own timers are slowed down, see content.js
+    setTimeout(sendResponse, Math.min(msg.ms, 1000));
+    return true;
   }
   if (msg.type === 'clearData') {
     clearData().then(() => sendResponse({ ok: true }), e => { console.error(e); sendResponse({ ok: false }); });
@@ -183,6 +197,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === 'checkPrice') {
     checkHoldPrice(msg.id).then(priceNow => sendResponse({ priceNow }), () => sendResponse({ priceNow: null }));
+    return true;
+  }
+  if (msg.type === 'orderScraped') orderPage?.read(sender.tab?.id, msg.items);
+  if (msg.type === 'readItemPrices') {
+    readItemPrices(msg.origin, msg.id).then(sendResponse, e => { console.error(e); sendResponse({ ok: false }); });
     return true;
   }
   if (msg.type === 'openGame') {
@@ -214,10 +233,12 @@ async function pageOverdue(step) {
   const timer = pageTimer, scan = scanState;
   const tab = await chrome.tabs.get(scan.tabId).catch(() => null);
   if (scanState !== scan || pageTimer !== timer) return; // the page arrived meanwhile
-  // The orders are already saved, so a missing balance page never fails the scan.
-  if (scan.phase === 'balance' && (step >= 2 || /\/(ap|gp\/sign-in)\//i.test(tab?.url || ''))) return finishBalance(false);
+  // The orders are already saved, so a missing returns or balance page never fails the scan.
+  if (scan.extra && (step >= 2 || /\/(ap|gp\/sign-in)\//i.test(tab?.url || ''))) {
+    return scan.phase === 'returns' ? finishReturns(false) : finishBalance(false);
+  }
   if (tab?.url && /\/(ap\/signin|ap\/identifierselect|gp\/sign-in)/i.test(tab.url)) {
-    return failScan('You are not signed in to Amazon. Please sign in to Amazon in any tab, then click Update orders again.', true);
+    return failScan('You are not signed in to Amazon. Please sign in to Amazon in any tab, then try again.', true);
   }
   if (step < 2) return armPageTimer(step + 1);
   const page = `${scan.year}/${scan.currentStartIndex}`;
@@ -252,16 +273,19 @@ const runningStatus = () => ({
   startMonth: scanState.overallStartMonth,
   recheck: scanState.recheck,
   currentScanMonth: scanState.currentScanMonth,
+  pages: scanState.pages,
+  // What is happening before the first order is read, when there is no progress to show yet.
+  step: scanState.phase !== 'discover' || scanState.cumScanned ? null : scanState.pages ? 'finding' : scanState.loaded ? 'loading' : 'opening',
   progress: L.scanProgress({
     start: scanState.overallStartMonth, target: scanState.overallTargetMonth,
     partStart: scanState.startMonth, partTarget: scanState.targetMonth, oldest: scanState.oldestDate,
   }),
 });
 
-// Shown when pointing at "Last scanned", to see how long scans really take.
+// Shown when pointing at "Updated", to see how long scans really take.
 const scanStats = () => ({
   pages: scanState.pages, reloads: scanState.reloads, slowest: Math.round(scanState.slowest),
-  seconds: Math.round((Date.now() - scanState.begunAt) / 1000),
+  seconds: Math.round((Date.now() - scanState.begunAt) / 1000), loading: Math.round(scanState.loadMs / 1000),
 });
 
 // Ends a scan that could not finish. Nothing is marked as read.
@@ -320,11 +344,12 @@ function splitIntoYearSegments(startMonth, endMonth) {
 //   ones (see lib.js), which cannot change any more.
 // all: read the settled ones too.
 // quiet: started by a page visit, not by the user.
-async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all = false, quiet = false } = {}) {
+// returns: read Amazon's returns page too.
+async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all = false, quiet = false, returns = false } = {}) {
   if (!startMonth) startMonth = targetMonth;
   if (scanState && !isStale(scanState)) {
     // Busy. Remember what the user asked for and run it next; a background refresh can wait.
-    if (!quiet) pendingScan = [baseUrl, targetMonth, startMonth, { force, all }];
+    if (!quiet) pendingScan = [baseUrl, targetMonth, startMonth, { force, all, returns }];
     return;
   }
 
@@ -332,6 +357,8 @@ async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all 
   const scan = scanState = {
     force,
     quiet,
+    returns,
+    extra: false,              // true once the orders are done and only the returns or balance page is left
     baseUrl,
     startedAt: Date.now(),
     begunAt: Date.now(),
@@ -343,7 +370,9 @@ async function beginScan(baseUrl, targetMonth, startMonth, { force = false, all 
     cumMonthFound: 0,
     cumUnread: 0,              // orders that could not be read
     pages: 0,
+    loaded: false,             // the first page has opened, though its orders may still be filling in
     reloads: 0,
+    loadMs: 0,                 // time spent waiting for Amazon to send pages
     slowest: 0,                // seconds from asking for a page to having read it
     slowPage: null,            // the page already loaded a second time for being too slow
     skippedMonths: 0,
@@ -394,7 +423,16 @@ async function startSegment() {
     if (mo && mo >= seg.startMonth && mo <= seg.targetMonth) stored[k] = v;
   }
 
+  // Every month after this one has been read, so how many orders they had says about how
+  // far down the list this one starts.
+  const current = L.ymd(new Date()).slice(0, 7), yearEnd = `${seg.year}-12`;
+  const last = current < yearEnd ? current : yearEnd;
+  const later = seg.targetMonth < last ? monthsBetween(L.offsetMonth(seg.targetMonth, 1), last) : [];
+  const newer = later.every(m => data.completedMonths[L.monthKey(scanState.baseUrl, m)])
+    ? Object.values(L.ordersForSite(data.orders, scanState.baseUrl)).filter(o => later.includes(o.date?.slice(0, 7))).length : 0;
+
   Object.assign(scanState, {
+    newer,
     year: seg.year,
     targetMonth: seg.targetMonth,
     startMonth: seg.startMonth,
@@ -544,8 +582,11 @@ async function discoverStep(orders) {
   const { targetMonth, currentStartIndex } = scanState;
   const lastMonth = orders[orders.length - 1].date?.slice(0, 7);
 
-  // If the page's last order is unreadable, it may already be from the target month.
-  if (lastMonth <= targetMonth || scanState.pageCards.at(-1) === null) {
+  if (orders[0].date?.slice(0, 7) > targetMonth && lastMonth <= targetMonth) {
+    // Newer orders at the top and target-or-older ones at the bottom: this is the boundary.
+    scanState.lo = scanState.hi = currentStartIndex;
+  } else if (lastMonth <= targetMonth || scanState.pageCards.at(-1) === null) {
+    // If the page's last order is unreadable, it may already be from the target month.
     // page contains target-or-older orders; boundary is here or earlier
     scanState.hi = currentStartIndex;
   } else {
@@ -564,7 +605,12 @@ async function discoverStep(orders) {
   }
 
   // Probe the midpoint, aligned to a page boundary
-  const mid = Math.floor((scanState.lo + scanState.hi) / (2 * PAGE_SIZE)) * PAGE_SIZE;
+  let mid = Math.floor((scanState.lo + scanState.hi) / (2 * PAGE_SIZE)) * PAGE_SIZE;
+  // The second page to look at is the one where the month should start, if that is known.
+  // When all of it is that month or older, the page before it settles where the month starts.
+  const guess = Math.floor(scanState.newer / PAGE_SIZE) * PAGE_SIZE;
+  if (scanState.probes === 1 && scanState.newer && guess >= scanState.lo && guess < scanState.hi) mid = guess;
+  if (scanState.probes === 2 && scanState.newer && guess === currentStartIndex && scanState.hi === guess) mid = guess - PAGE_SIZE;
   // Defensive: ensure mid moves forward, otherwise we'd loop forever
   const next = (mid === currentStartIndex) ? currentStartIndex + PAGE_SIZE : mid;
   return navigateToStartIndex(next);
@@ -592,6 +638,7 @@ async function collectStep(orders) {
       origin: scanState.baseUrl,
       productName: o.productName || existing.productName || null,
       productNames: o.productNames || existing.productNames || null,
+      itemAsins: o.productNames ? o.itemAsins : existing.itemAsins || null,
       asins: o.asins?.length ? o.asins : (existing.asins || []),
       subscribeSave: !!(o.subscribeSave || existing.subscribeSave),
       shipTo: o.shipTo || existing.shipTo || null,
@@ -613,10 +660,10 @@ async function collectStep(orders) {
   // Read the full order history, merge this month's updates, then write everything
   // in a single call. scanState.stored holds only the target month so we must
   // merge rather than replace.
-  const { orders: allOrders } = await chrome.storage.local.get({ orders: {} });
+  const { orders: allOrders, returns } = await chrome.storage.local.get({ orders: {}, returns: {} });
   if (scanState !== scan) return;
   await chrome.storage.local.set({
-    orders: { ...allOrders, ...stored },
+    orders: L.applyReturns(L.withoutDoubles({ ...allOrders, ...stored }), scan.baseUrl, returns[scan.baseUrl]?.items),
     lastScan: Date.now(),
     scanStatus: runningStatus(),
   });
@@ -664,6 +711,37 @@ async function finalizeSegment(opts = {}) {
   if (scanState.segments.length > 0) {
     return startSegment();
   }
+  return scanState.returns ? startReturns() : startBalance();
+}
+
+// --- Amazon's returns page ---
+
+async function startReturns() {
+  const scan = scanState;
+  Object.assign(scan, { phase: 'returns', extra: true });
+  await chrome.storage.local.set({ scanStatus: { ...runningStatus(), returns: true } });
+  if (scanState !== scan) return;
+  await openExtraPage(`${scan.baseUrl}/your-returns`);
+}
+
+async function finishReturns(ok, items = []) {
+  const scan = scanState;
+  clearPageTimer();
+  scan.startedAt = Date.now();
+  if (ok) {
+    scan.pages++;
+    scan.phase = 'returnsRead'; // the page may answer only once
+    const { orders, returns } = await chrome.storage.local.get({ orders: {}, returns: {} });
+    if (scanState !== scan) return;
+    const all = L.mergeReturns(returns[scan.baseUrl]?.items, items);
+    await chrome.storage.local.set({
+      returns: { ...returns, [scan.baseUrl]: { at: Date.now(), items: all } },
+      orders: L.applyReturns(orders, scan.baseUrl, all),
+    });
+    if (scanState !== scan) return;
+  } else {
+    scan.returnsFailed = true;
+  }
   return startBalance();
 }
 
@@ -681,14 +759,15 @@ async function startBalance() {
   const saved = balance[baseUrl] || { from: null, entries: [] };
   Object.assign(scanState, {
     phase: 'balance',
+    extra: true,
     ledger: { saved, known: new Set(saved.entries.map(L.balanceKey)), read: [], pages: 0, want: `${scanState.requestedStart}-01` },
   });
   await chrome.storage.local.set({ scanStatus: { ...runningStatus(), balance: true } });
   if (scanState !== scan) return;
-  await openBalancePage(`${baseUrl}/gc/balance`);
+  await openExtraPage(`${baseUrl}/gc/balance`);
 }
 
-async function openBalancePage(url) {
+async function openExtraPage(url) {
   scanState.askedAt = Date.now();
   await chrome.tabs.update(scanState.tabId, { url });
   armPageTimer();
@@ -710,7 +789,7 @@ async function handleBalancePage({ found, entries, next }) {
   if (reached || !next || !entries.length || ledger.pages >= 40 || !next.startsWith(`${baseUrl}/gc/balance`)) {
     return finishBalance(true, covered || reached || !next);
   }
-  return openBalancePage(next);
+  return openExtraPage(next);
 }
 
 // complete: whether it was read all the way back, so the next scan can stop early.
@@ -719,13 +798,13 @@ async function finishBalance(ok, complete = false) {
   clearPageTimer();
   if (ok) {
     const { baseUrl, ledger } = scanState;
-    const { orders, balance } = await chrome.storage.local.get({ orders: {}, balance: {} });
+    const { orders, balance, returns } = await chrome.storage.local.get({ orders: {}, balance: {}, returns: {} });
     if (scanState !== scan) return;
     const entries = L.mergeBalance(ledger.saved.entries, ledger.read);
     const from = !complete ? ledger.saved.from : ledger.saved.from && ledger.saved.from < ledger.want ? ledger.saved.from : ledger.want;
     await chrome.storage.local.set({
       balance: { ...balance, [baseUrl]: { from: from || '9999-99-99', entries } },
-      orders: L.applyBalance(orders, baseUrl, entries),
+      orders: L.applyReturns(L.applyBalance(orders, baseUrl, entries), baseUrl, returns[baseUrl]?.items),
     });
     if (scanState !== scan) return;
   } else {
@@ -743,7 +822,7 @@ async function finishScan() {
   scanState.tabId = null;
   if (tabId) { try { await chrome.tabs.remove(tabId); } catch (e) {} }
   if (scanState !== scan) return;
-  const { cumScanned: scanned, cumMonthFound: monthFound, overallStartMonth, overallTargetMonth, didWork, cumUnread, skippedMonths, balanceFailed } = scanState;
+  const { cumScanned: scanned, cumMonthFound: monthFound, overallStartMonth, overallTargetMonth, didWork, cumUnread, skippedMonths, balanceFailed, returnsFailed } = scanState;
   const storageUpdate = { scanTabId: null };
   if (!didWork) {
     storageUpdate.scanStatus = { scanning: false, upToDate: true };
@@ -754,6 +833,7 @@ async function finishScan() {
     };
     if (skippedMonths) finalStatus.info = `Skipped ${skippedMonths} older ${skippedMonths === 1 ? 'month' : 'months'} already read in full.`;
     if (balanceFailed) finalStatus.info = "Couldn't read your gift card balance page, so refunds to your balance may be missing from your spending.";
+    if (returnsFailed) finalStatus.info = "Couldn't read Amazon's returns page, so this list may be missing some returns and amounts. Try again later.";
     if (cumUnread) finalStatus.info = `${cumUnread} ${cumUnread === 1 ? 'order' : 'orders'} couldn't be read, so your totals may be too low. Try again later.`;
     if (monthFound === 0) {
       const label = overallStartMonth === overallTargetMonth ? overallTargetMonth : `${overallStartMonth} to ${overallTargetMonth}`;
@@ -782,6 +862,46 @@ async function closeBoughtHolds(origin) {
   if (asins.length) await chrome.storage.local.set({ holds: L.markBought(holds, origin, asins) });
 }
 
+// --- Item prices ---
+
+// The order list has only totals, so the price of each item comes from the order's own
+// page. It is opened when someone opens that order in the CartWatch window, one at a time,
+// and what it said is saved. Kept apart from the orders, which a scan writes in full.
+let orderPage = null;
+let orderQueue = Promise.resolve();
+
+function readItemPrices(origin, id) {
+  if (!L.ORIGINS[origin] || !id) return Promise.resolve({ ok: false });
+  const result = orderQueue.then(() => openOrderPage(origin, id));
+  orderQueue = result.catch(() => {});
+  return result;
+}
+
+async function openOrderPage(origin, id) {
+  const tab = await chrome.tabs.create({ url: L.orderUrl(origin, id), active: false });
+  let onUpdated, onRemoved, timer;
+  const answer = await new Promise(resolve => {
+    orderPage = { read: (tabId, items) => { if (tabId === tab.id) resolve({ items }); } };
+    onUpdated = (tabId, change) => { if (tabId === tab.id && /\/(ap|gp\/sign-in)\//i.test(change.url || '')) resolve({ signIn: true }); };
+    onRemoved = tabId => { if (tabId === tab.id) resolve({}); };
+    timer = setTimeout(() => resolve({}), 25000);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved.addListener(onRemoved);
+  });
+  orderPage = null;
+  clearTimeout(timer);
+  chrome.tabs.onUpdated.removeListener(onUpdated);
+  chrome.tabs.onRemoved.removeListener(onRemoved);
+  await chrome.tabs.remove(tab.id).catch(() => {});
+  const items = (answer.items || []).filter(i => i.price !== null);
+  if (!items.length) return { ok: false, signIn: !!answer.signIn };
+  const { itemPrices, orders } = await chrome.storage.local.get({ itemPrices: {}, orders: {} });
+  // The data may have been cleared while the page was loading.
+  if (!Object.values(orders).some(o => o.id === id)) return { ok: false };
+  await chrome.storage.local.set({ itemPrices: { ...itemPrices, [L.monthKey(origin, id)]: items } });
+  return { ok: true };
+}
+
 // --- Background refresh ---
 
 // Keeps the on-page totals current without the user opening CartWatch: at most
@@ -807,14 +927,16 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.holds) updateBadge(changes.holds.newValue || []);
 });
 
-// Notifications are optional, so the API only exists once the user turns them on.
+// Notifications are optional: the API only exists once the user turns them on, and it
+// can stay around, refusing every call, after they turn them off again.
+const canNotify = async () => !!chrome.notifications && chrome.permissions.contains({ permissions: ['notifications'] });
+
+function onNotificationClick(id) {
+  chrome.notifications.clear(id);
+  openWatchWindow('holds').catch(console.error);
+}
 function listenForNotificationClicks() {
-  if (!chrome.notifications || listenForNotificationClicks.done) return;
-  listenForNotificationClicks.done = true;
-  chrome.notifications.onClicked.addListener(id => {
-    chrome.notifications.clear(id);
-    openWatchWindow('holds').catch(console.error);
-  });
+  chrome.notifications?.onClicked.addListener(onNotificationClick);
 }
 listenForNotificationClicks();
 chrome.permissions.onAdded.addListener(listenForNotificationClicks);
@@ -831,13 +953,21 @@ async function patchHold(id, patch) {
   await chrome.storage.local.set({ holds: holds.map(h => (h.id === id ? { ...h, ...patch } : h)) });
 }
 
+// Names saved from the cart by earlier versions could hold the same name twice.
+async function tidyHoldNames() {
+  const { holds } = await chrome.storage.local.get({ holds: [] });
+  if (holds.some(h => h.title !== L.cleanTitle(h.title))) {
+    await chrome.storage.local.set({ holds: holds.map(h => ({ ...h, title: L.cleanTitle(h.title) })) });
+  }
+}
+
 async function checkHolds() {
   const { holds } = await chrome.storage.local.get({ holds: [] });
   updateBadge(holds);
-  for (const h of holds.filter(h => h.status === 'waiting' && h.dueAt <= Date.now())) {
+  for (const h of holds.filter(h => h.status === 'waiting' && h.dueAt !== null && h.dueAt <= Date.now())) {
     await patchHold(h.id, { status: 'due' });
     const priceNow = await checkHoldPrice(h.id).catch(() => null);
-    if (!chrome.notifications) continue;
+    if (!await canNotify()) continue;
     let message = 'Open CartWatch to decide.';
     if (priceNow !== null && h.price !== null) {
       const now = L.fmtMoney(h.symbol, priceNow), diff = L.fmtMoney(h.symbol, priceNow - h.price);
@@ -879,7 +1009,7 @@ async function afterUpdate(previousVersion) {
 }
 chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
   if (reason === 'update') afterUpdate(previousVersion).catch(console.error);
-  checkHolds().catch(console.error);
+  tidyHoldNames().then(checkHolds).catch(console.error);
 });
 
 // Last, and guarded, so a cosmetic problem can never stop the extension working.

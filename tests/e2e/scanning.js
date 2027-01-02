@@ -50,13 +50,13 @@ const srv = https
         const hd = `<li class="order-header__header-list-item"><div class="a-row">Order placed</div><div class="a-row">${long(o.d)}</div></li><li class="order-header__header-list-item"><div class="a-row">Total</div><div class="a-row">$${o.total.toFixed(2)}</div></li>`;
         const slow = mode === 'slow' && i > 2,
           once = mode === 'once' && i > 2 && loads[key] === 1,
-          never = mode === 'never' && key === now.getFullYear() + '/100' && i === 4;
+          never = mode === 'never' && key === now.getFullYear() - (now.getMonth() < 3 ? 1 : 0) + '/100' && i === 4;
         return `<div class="order-card"><ul ${slow ? `data-late='${hd}'` : ''}>${slow || once || never ? '' : hd}</ul><div class="yohtmlc-order-id"><span dir="ltr">${o.id}</span></div><div class="yohtmlc-product-title"><a href="/x/dp/B000000${String(o.id.slice(4)).padStart(3, '0')}">Thing ${o.id}</a></div>${o.extra}</div>`;
       })
       .join('');
     const send = () =>
       r.end(
-        `<!doctype html><select name="timeFilter"></select><span>${l.length} orders placed</span>${cards}<script>document.querySelectorAll('[data-late]').forEach((u,i)=>setTimeout(()=>u.innerHTML=u.dataset.late,900+i*250))</script>`,
+        `<!doctype html><select name="timeFilter"></select><span>${l.length} orders placed</span>${cards}<script>document.querySelectorAll('[data-late]').forEach((u,i)=>setTimeout(()=>u.innerHTML=u.dataset.late,900+i*250));${mode === 'names' ? `const t=[...document.querySelectorAll('.yohtmlc-product-title')].map(e=>[e,e.innerHTML]);t.forEach(([e])=>e.innerHTML='');setTimeout(()=>t.forEach(([e,h])=>e.innerHTML=h),500)` : ''}</script>`,
       );
     const Y = now.getFullYear();
     if (mode === 'hang1' && key === Y + '/10' && loads[key] === 1) return;
@@ -130,6 +130,14 @@ const srv = https
   }
   assert.equal(r.n, 90);
   assert.equal(r.done.length, 3);
+  // The date and total show first, and the product half a second later.
+  mode = 'names';
+  await clear();
+  r = await scan(YM(0), YM(0));
+  show('products fill in after the date and total', r);
+  assert.equal(r.n, 30);
+  assert(Object.values(r.orders).every(o => /^Thing /.test(o.productName)));
+  assert(Object.values(r.orders).every(o => o.itemAsins.length === 1 && o.itemAsins[0] === o.asins[0]), 'each item keeps its product');
   mode = 'once';
   await clear();
   r = await scan(YM(2), YM(0));
@@ -182,6 +190,15 @@ const srv = https
   r = await scan(YM(8), YM(8));
   show('one old month by itself', r);
   assert(r.orders[old.id].refundedAmount > 0);
+  // A month further down the list is found without looking at more pages than needed.
+  // At most the first page, two to find it, the five its 30 orders can touch, and the balance page.
+  for (const m of [1, 2, 3]) {
+    if (YM(m).slice(0, 4) !== YM(0).slice(0, 4)) break;
+    const mine = await scan(YM(m), YM(m));
+    show(`${m} month${m > 1 ? 's' : ''} back, later months already read`, mine);
+    assert.equal(snap(mine.orders), snap(r.orders));
+    assert(mine.pages <= 9, `${mine.pages} pages`);
+  }
   // marks from an older version are not trusted
   await sw.evaluate(async () => {
     const { completedMonths: c } = await chrome.storage.local.get('completedMonths');
@@ -259,7 +276,7 @@ const srv = https
   await clear();
   r = await scan(YM(12), YM(0));
   show('a year with no orders', r);
-  assert.equal(r.n, 360);
+  assert.equal(r.n, 30 * (now.getMonth() + 1)); // only this year's months are left
   console.log('ALL OK');
   await c.close();
   process.exit();

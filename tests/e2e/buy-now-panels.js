@@ -38,9 +38,25 @@ const real = (now, other) => `<div id="ride-side-sheet" class="closes" role="dia
   ${option('SNS', false, `<span>${price(other)}</span>`)}
   <div>${option('NEW', true, actions(1))}${option('SNS', false, actions(2))}</div></div></div></div></div>`;
 
+// Buy Again in December 2026, from a picture: how Amazon builds these buttons is a guess.
+// The list price is crossed out, the coupon counts only when ticked, and one tap orders.
+const card = (id, asin, name, now, { list = '99.00', coupon = '', ticked = '', button } = {}) => `<div class="card" id="${id}"><a href="/x/dp/${asin}"><img alt="${name}"></a><a href="/x/dp/${asin}">${name}</a>
+  <div><span>-22%</span> ${now ? price(now) : '$80'}</div><div>List: ${price(list, 'a-text-price')} (<span>${price('8.98')}</span>/ounce)</div>
+  ${coupon && `<div><label><input type="checkbox" ${ticked}> Coupon price ${price(coupon)}</label></div>`}<div>FREE delivery <b>Thu, Dec 31</b></div>
+  <div>${button || '<button class="buy">Add to delivery</button>'}</div><div><button class="cart">Add to cart</button></div></div>`;
+const deliverySheet = `<div role="dialog" aria-modal="true" style="position:fixed;right:0;top:0;width:400px;background:#fff"><a href="/dp/B0CATS0001">Acme Cat Food, 12-Pack</a>
+  <button>One-time purchase ${price('43.64')}</button><button>Subscribe &amp; Save ${price('22.46')}</button><div>-21% ${price('43.64')}</div>
+  <div>List: ${price('59.76', 'a-text-price')} (<span>${price('0.49')}</span>/ounce)</div><button id="free">FREE delivery Thu, Dec 31</button><button id="notes">Add delivery instructions</button>
+  <div><button class="buy" id="sheet">Add to delivery</button><button class="cart">Add to cart</button></div>
+  <h3>Compare with similar items</h3>${tile('B0OTHER001', 'Acme Other Cat Food', '5.00')}</div>`;
+
 const PAGES = {
-  '/real': grid + real('33.00', '15.50'),
-  '/real-cheap': grid + real('15.50', '33.00'),
+  '/delivery': card('first', 'B0CREAM001', 'Acme Cleansing Balm', '31.68', { coupon: '10.51' }) + card('ticked', 'B0CREAM002', 'Acme Night Cream', '31.68', { coupon: '28.51', ticked: 'checked' })
+    + card('small', 'B0NECTAR01', 'Acme Agave Nectar', '5.46') + card('plain', 'B0PLAIN001', 'Acme Plain Price', '')
+    + card('amazon', 'B0STYLE001', 'Acme Amazon Button', '64.00', { button: `<div class="buy">${aButton('Add to delivery')}</div>` }),
+  '/delivery-sheet': card('first', 'B0CREAM001', 'Acme Cleansing Balm', '31.68') + deliverySheet,
+  '/real': grid + real('33.00', '12.50'),
+  '/real-cheap': grid + real('12.50', '33.00'),
   '/gp/buyagain': grid + panel(),
   '/cheap': grid + panel({ now: '12.00' }),
   '/abutton': grid + panel({ button: `<div class="buy">${aButton('Buy now')}</div>` }),
@@ -78,7 +94,9 @@ const srv = https
   const sw = c.serviceWorkers()[0] || (await c.waitForEvent('serviceworker'));
   const set = o => sw.evaluate(o => chrome.storage.local.set(o), o);
   const holds = () => sw.evaluate(async () => (await chrome.storage.local.get({ holds: [] })).holds);
-  await set({ budget: 100, amazonOrigin: SITE, settings: { pauseSeconds: 0 } });
+  // Already close to the budget, so size alone decides what pauses.
+  const spent = { a: { id: 'a', date: new Date().toLocaleDateString('en-CA'), amount: 80, origin: SITE } };
+  await set({ orders: spent, budget: 100, amazonOrigin: SITE, settings: { pauseSeconds: 0 } });
   const p = await c.newPage(),
     errs = [];
   p.setDefaultTimeout(6000);
@@ -109,7 +127,7 @@ const srv = https
 
   let t = await pauses('/gp/buyagain', '.buy');
   assert.match(t, /Acme Laundry Soap, 96 Pack/);
-  assert.match(t, /Skip it and keep \$33\.00/);
+  assert.match(t, /Cancel the purchase and keep \$33\.00/);
   await p.setViewportSize({ width: 1100, height: 760 });
   await p.screenshot({ path: OUT + '/buy-again-panel.png' });
   await p.click('.any');
@@ -122,9 +140,18 @@ const srv = https
   await p.waitForTimeout(300);
   let h = await holds();
   assert.deepEqual([h.length, h[0].asin, h[0].title, h[0].price], [1, 'B0SOAP0001', 'Acme Laundry Soap, 96 Pack', 33]);
-  assert.match(await pauses('/cheap', '.buy'), /You put this on hold until/);
+  // An item in Buy later follows the same rule as any other: near the budget, and not a small price.
+  const waits = h;
+  assert.match(await pauses('/gp/buyagain', '.buy'), /This is in Buy later, with a reminder on/);
+  await passes('/cheap', '.buy');
+  for (const status of ['waiting', 'due']) {
+    await set({ holds: [{ ...waits[0], status }], budget: 100000 });
+    await passes('/gp/buyagain', '.buy');
+  }
+  await set({ holds: [{ ...waits[0], status: 'due' }], budget: 100 });
+  await pauses('/gp/buyagain', '.buy');
   await set({ holds: [] });
-  console.log('ok holding from the panel keeps the right product, and held items pause at any price');
+  console.log('ok holding from the panel keeps the right product, and items in Buy later pause only near the budget');
 
   await passes('/cheap', '.buy');
   assert.equal(await bought(), 1);
@@ -132,7 +159,7 @@ const srv = https
 
   t = await pauses('/real', '#native-1');
   assert.match(t, /Acme Laundry Soap, 96 Pack/);
-  assert.match(t, /Skip it and keep \$33\.00/);
+  assert.match(t, /Cancel the purchase and keep \$33\.00/);
   await p.click('.any');
   assert.equal(await bought(), 1);
   await passes('/real-cheap', '#native-1');
@@ -147,7 +174,7 @@ const srv = https
   assert.match(t, /open the item's own Amazon page/);
   assert.doesNotMatch(t, /Other Soap/);
   t = await pauses('/noprice', '.buy');
-  assert.match(t, /Skip it/);
+  assert.match(t, /Cancel the purchase/);
   assert.doesNotMatch(t, /10\.78|9\.97/);
   await p.evaluate(() => document.querySelector('.buy').remove());
   await p.click('.any');
@@ -166,6 +193,36 @@ const srv = https
   assert.match(t, /Acme Tent/);
   assert.match(t, /\$80\.00/);
   console.log('ok each product in a list uses its own price');
+
+  // "Add to delivery" on each card of Buy Again, and in its side panel.
+  t = await pauses('/delivery', '#first .buy');
+  assert.match(t, /Acme Cleansing Balm/);
+  assert.match(t, /Cancel the purchase and keep \$31\.68/, 'not the list price, the price per ounce or the unticked coupon');
+  assert.match(t, /"Add to delivery" orders this right away/);
+  assert.equal(await p.innerText('.any'), 'Add to delivery anyway');
+  await p.setViewportSize({ width: 1100, height: 760 });
+  await p.screenshot({ path: OUT + '/add-to-delivery.png' });
+  await p.click('.any');
+  assert.equal(await bought(), 1);
+  assert.match(await pauses('/delivery', '#ticked .buy'), /Acme Night Cream[^]*keep \$28\.51/);
+  await p.locator('.days button').first().click();
+  await p.waitForTimeout(300);
+  h = await holds();
+  assert.deepEqual([h.length, h[0].asin, h[0].title, h[0].price], [1, 'B0CREAM002', 'Acme Night Cream', 28.51]);
+  await set({ holds: [] });
+  await passes('/delivery', '#small .buy');
+  assert.equal(await bought(), 1);
+  assert.match(await pauses('/delivery', '#amazon .buy input'), /Acme Amazon Button[^]*keep \$64\.00/);
+  t = await pauses('/delivery', '#plain .buy');
+  assert.match(t, /Cancel the purchase\n/);
+  assert.doesNotMatch(t, /5\.46|28\.51|31\.68|Agave|Night/, "never another card's price or name");
+  await passes('/delivery', '#first .cart');
+  t = await pauses('/delivery-sheet', '#sheet');
+  assert.match(t, /Acme Cat Food, 12-Pack[^]*keep \$43\.64/);
+  await passes('/delivery-sheet', '#free');
+  await passes('/delivery-sheet', '#notes');
+  await passes('/delivery-sheet', '#sheet + .cart');
+  console.log('ok "Add to delivery" pauses with the right product and price, and other delivery wording does not');
 
   await passes('/ads', '#later');
   await open('/ads');

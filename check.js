@@ -69,6 +69,20 @@
     return { lines };
   }
 
+  async function checkReturns() {
+    const R = readers().returns;
+    if (!R) return { lines: [line('PROBLEM', 'The returns reader did not start on this page')] };
+    await until(() => R.getCards().length, 6000);
+    if (!R.getList()) return { lines: [line('PROBLEM', 'List of returns: not found')] };
+    const n = R.getCards().length, items = R.readItems(), refunded = items.filter(r => r.state === 'refunded');
+    if (!n) return { lines: [line('NOTE', 'No returns in the last 3 months')] };
+    const lines = [line('OK', 'List of returns: found'), share('Returns', items.length, n, true)];
+    if (items.length) lines.push(share('Order number', items.filter(r => r.orderId).length, items.length), share('Product name', items.filter(r => r.name).length, items.length));
+    // Amazon leaves the amount out for some items that didn't have to be sent back.
+    if (refunded.length) lines.push(share('Refund amount', refunded.filter(r => r.card + r.balance + r.other > 0).length, refunded.length));
+    return { lines };
+  }
+
   async function checkProduct() {
     const R = readers().shop;
     if (!R) return { lines: [line('PROBLEM', 'The shopping page reader did not start')] };
@@ -113,7 +127,7 @@
     return { lines };
   }
 
-  const CHECKS = { orders: checkOrders, balance: checkBalance, product: checkProduct, cart: checkCart };
+  const CHECKS = { orders: checkOrders, balance: checkBalance, returns: checkReturns, product: checkProduct, cart: checkCart };
 
   async function run(page) {
     // Amazon wants a person here. Stop, and leave it to the user.

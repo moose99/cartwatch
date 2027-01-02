@@ -10,7 +10,7 @@
   <nav class="tab-bar" aria-label="Sections">
     <button class="tab-btn tab-active" data-tab="orders" data-icon="box">Orders</button>
     <button class="tab-btn" data-tab="trends" data-icon="chart">Trends</button>
-    <button class="tab-btn" data-tab="holds" data-icon="pause">Holds</button>
+    <button class="tab-btn" data-tab="holds" data-icon="pause">Buy later</button>
     <button class="tab-btn" data-tab="returns" data-icon="back">Returns</button>
     <button class="tab-btn" data-tab="prices" data-icon="tag">Prices</button>
   </nav>
@@ -30,11 +30,14 @@
           <input type="number" id="budget-input" min="0" step="10" placeholder="0" aria-label="Monthly budget">
         </label>
       </div>
-      <h1 id="orders-headline" class="headline headline-xl"></h1>
-      <p id="orders-sub" class="sub"></p>
+      <h1 id="orders-headline" class="headline headline-m"></h1>
+      <p id="orders-sub" class="sub sub-main"></p>
       <div id="orders-bar" class="bar-wrap"></div>
+      <label class="search search-s" data-icon="search" data-size="16" hidden>
+        <input type="search" id="orders-search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
+      </label>
     </header>
-    <div class="toolbar">
+    <div id="orders-toolbar" class="toolbar">
       <div class="menu-wrap">
         <button id="people-btn" class="chip"></button>
         <div id="people-menu" class="menu" hidden></div>
@@ -53,6 +56,7 @@
           <option value="date-asc">Oldest first</option>
           <option value="amount-desc">Highest first</option>
           <option value="amount-asc">Lowest first</option>
+          <option value="name-asc">Name, A to Z</option>
         </select>
       </label>
     </div>
@@ -96,15 +100,15 @@
   <!-- Holds -->
   <main id="tab-holds" class="tab-content" style="display:none">
     <header class="head">
-      <h1 id="holds-headline" class="headline headline-l"></h1>
-      <p class="sub"><span id="holds-count"></span><br><span id="holds-summary"></span></p>
+      <h1 id="holds-headline" class="headline headline-s"></h1>
+      <p id="holds-count" class="sub"></p>
+      <p id="holds-summary" class="sub" hidden></p>
+      <label class="search" data-icon="search" data-size="16" hidden>
+        <input type="search" id="holds-search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
+      </label>
     </header>
     <div class="scroll">
       <ul id="holds-list" class="plain"></ul>
-      <div id="reminders-row" class="note-card" style="display:none">
-        <span>Get a reminder on this computer when a hold ends.</span>
-        <button id="reminders-btn" class="btn btn-line btn-s">Turn on</button>
-      </div>
     </div>
   </main>
 
@@ -117,6 +121,9 @@
         <span><span class="head-card-label">Refunded so far</span><span id="returns-refunded-total" class="head-card-value">--</span></span>
         <a id="returns-link" class="btn btn-white" target="_blank" rel="noopener" href="#" data-icon="open" data-size="15">Open Amazon returns</a>
       </div>
+      <label class="search" data-icon="search" data-size="16" hidden>
+        <input type="search" id="returns-search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
+      </label>
     </header>
     <div class="toolbar" hidden>
       <div class="menu-wrap">
@@ -130,27 +137,31 @@
   <!-- Prices -->
   <main id="tab-prices" class="tab-content" style="display:none">
     <header class="head">
-      <div class="head-row">
+      <div class="head-row head-row-title">
         <h1 class="headline headline-m">Price check</h1>
-        <button id="prices-scan" class="pill">Scan 12 months</button>
+        <div class="range" role="group" aria-label="Period">
+          <button class="range-btn" data-months="3" aria-pressed="false">3</button>
+          <button class="range-btn range-active" data-months="6" aria-pressed="true">6 months</button>
+          <button class="range-btn" data-months="12" aria-pressed="false">12</button>
+        </div>
       </div>
-      <p class="sub">Items you frequently purchase.</p>
+      <p id="prices-sub" class="sub"></p>
       <label class="search" data-icon="search" data-size="16">
         <input type="search" id="prices-search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
       </label>
     </header>
-    <div class="toolbar toolbar-wrap">
+    <div class="toolbar toolbar-prices">
       <div class="menu-wrap">
         <button id="prices-people-btn" class="chip"></button>
         <div id="prices-people-menu" class="menu" hidden></div>
       </div>
-      <label class="chip chip-select">
-        <select id="prices-sort" aria-label="Sort by">
-          <option value="increase">Biggest increase</option>
+      <button id="prices-subs" class="chip chip-tick" aria-pressed="false" title="Show only what you buy with Subscribe &amp; Save">Subscribe &amp; Save</button>
+      <label class="sort-wrap" data-icon="sort" data-size="15">
+        <select id="prices-sort" aria-label="Sort items">
+          <option value="increase">Biggest rise</option>
           <option value="name">Name, A to Z</option>
         </select>
       </label>
-      <button id="prices-subs" class="chip" aria-pressed="false">Subscribe &amp; Save</button>
     </div>
     <div class="scroll">
       <div id="prices-aside" class="aside" hidden>
@@ -158,15 +169,16 @@
         <button id="prices-review" class="btn btn-line btn-s"></button>
       </div>
       <ul id="prices-list" class="plain"></ul>
-      <p id="prices-hidden" class="list-foot" hidden></p>
+      <p id="prices-hidden" class="list-foot list-foot-row" hidden><span id="prices-hidden-text"></span><button id="prices-still-btn" class="btn btn-line btn-s"></button></p>
+      <ul id="prices-still" class="plain"></ul>
       <p class="list-foot">Compares order totals, tax included. <a id="subs-link" target="_blank" rel="noopener" href="#">Open Subscribe &amp; Save</a></p>
     </div>
   </main>
 
-  <footer class="footer">
+  <footer id="footer" class="footer">
     <p id="scan-progress" class="scan-note" role="status" style="display:none"></p>
     <div class="footer-row">
-      <button id="scan-btn" class="scan-btn" data-icon="refresh" data-size="17"><span id="scan-label">Update orders</span></button>
+      <button id="scan-btn" class="scan-btn" data-icon="refresh" data-size="17"><span id="scan-label">Update</span></button>
       <span id="last-scan" class="last-scan"></span>
       <a class="foot-icon foot-coffee" href="https://buymeacoffee.com/mthamer" target="_blank" rel="noopener" aria-label="Buy me a coffee" title="Buy me a coffee" data-icon="cup" data-size="20"></a>
       <button id="settings-btn" class="foot-icon" aria-label="Settings" title="Settings" data-icon="sliders" data-size="20"></button>
@@ -193,11 +205,15 @@
     <div class="scroll screen-body">
       <h2>Pause before you buy</h2>
       <div class="card">
-        <label class="set-row"><span>Pause at Buy Now and checkout</span><input type="checkbox" class="switch" id="set-pause"></label>
-        <label class="set-row"><span>Only pause at or above<small>Smaller purchases go straight through, unless they're on hold.</small></span>
+        <label class="set-row"><span>Pause at Buy Now, Add to delivery and checkout<small>Asks you to think twice when buying if you're close to your budget.</small></span><input type="checkbox" class="switch" id="set-pause"></label>
+        <label class="set-row set-slide"><span>Pause when spending reaches<small>Percent of your monthly budget, including this purchase.</small></span>
+          <output id="set-pause-at-text" for="set-pause-at"></output>
+          <input type="range" id="set-pause-at" min="0" max="100" step="5"></label>
+        <label class="set-row"><span>Only pause at or above<small>Smaller purchases go straight through.</small></span>
           <span class="set-num"><span id="set-symbol">$</span><input type="number" id="set-pause-min" min="0" step="5"></span></label>
         <label class="set-row"><span>Wait before you can buy anyway</span>
           <span class="set-num"><input type="number" id="set-pause-seconds" min="0" max="120" step="5"><span>sec</span></span></label>
+        <label class="set-row"><span>Show a notification for Buy later reminders<small>Chrome may ask for your permission first.</small></span><input type="checkbox" class="switch" id="set-notify"></label>
       </div>
       <h2>While you shop</h2>
       <div class="card">
@@ -207,7 +223,7 @@
       <h2>Your data</h2>
       <div class="card">
         <div class="set-row"><span>Read every month again<small>Updates skip months that ended more than 90 days ago once they've been read. This reads all your scanned months again.</small></span><button id="reread-btn" class="btn btn-line btn-s">Read</button></div>
-        <div class="set-row"><span>Clear data<small>Your orders, budget and holds are stored only in this browser.</small></span><button id="clear-btn" class="btn btn-danger btn-s">Clear</button></div>
+        <div class="set-row"><span>Clear data<small>Your orders, budget and Buy later items are stored only in this browser.</small></span><button id="clear-btn" class="btn btn-danger btn-s">Clear</button></div>
       </div>
     </div>
   </section>
@@ -240,20 +256,51 @@
     </div>
   </div>
 
+  <!-- Offered once, when the window opens without a budget -->
+  <div id="welcome-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="welcome-title" style="display:none">
+    <form id="welcome-form" class="modal" novalidate>
+      <header class="modal-head welcome-head"><h1 id="welcome-title">Welcome to CartWatch for Amazon</h1></header>
+      <div class="modal-body">
+        <ul class="welcome-list">
+          <li data-icon="chart">Check your Amazon spending each month, monitor trends</li>
+          <li data-icon="pause">Pause buying when you get close to your budget</li>
+          <li data-icon="clock">Stop impulse purchases by adding items to your Buy later list</li>
+          <li data-icon="tag">Spot missing refunds and check price changes on frequent purchases</li>
+        </ul>
+        <label class="set-row"><span>Monthly budget<small>Shows what you have left while you shop.</small></span>
+          <span class="set-num welcome-num"><span id="welcome-symbol">$</span><input type="number" id="welcome-input" min="0" step="any"></span></label>
+        <div class="btn-row">
+          <button type="submit" id="welcome-save" class="btn btn-main" disabled>Save budget</button>
+          <button type="button" id="welcome-later" class="btn btn-line">Not now</button>
+        </div>
+        <p class="fine">A budget is optional. You can set or change it any time at the top of the Orders tab.</p>
+      </div>
+    </form>
+  </div>
+
   <!-- Help -->
   <div id="help-overlay" class="overlay" role="dialog" aria-label="About CartWatch" style="display:none">
     <div class="modal">
       <header class="modal-head"><h1>About CartWatch</h1><button class="nav-btn overlay-close" aria-label="Close" data-icon="close" data-size="17"></button></header>
       <div class="modal-body help-body">
         <h3>What is CartWatch?</h3>
-        <p>CartWatch tracks your Amazon order history and shows you how much you've spent each month against a monthly budget you set.</p>
+        <p>CartWatch helps you keep track of your Amazon spending and stop impulse purchases. With it, you can:</p>
+        <ul>
+          <li>Check your spending each month against a budget you set</li>
+          <li>Monitor trends over the last 3, 6 or 12 months</li>
+          <li>Pause buying when you get close to your budget</li>
+          <li>Add items to your <strong>Buy later</strong> list, with a reminder if you want one</li>
+          <li>Track returns and spot missing refunds</li>
+          <li>Check price changes on frequent purchases</li>
+        </ul>
 
         <h3>How to use it</h3>
         <ol>
-          <li>Set a monthly budget with the <strong>Budget</strong> button at the top.</li>
-          <li>Click <strong>Update orders</strong> to scan your Amazon orders (CartWatch will auto-update on first launch). Make sure you're logged in to Amazon first.</li>
+          <li>Set a monthly budget at the top of the <strong>Orders</strong> tab. Click it there to change it.</li>
+          <li>Click the <strong>Update</strong> button at the bottom to read your Amazon orders. It says which month or months it will read. The first time you open CartWatch, this starts by itself. Make sure you're logged in to Amazon first.</li>
           <li>Use the <strong>&lsaquo; &rsaquo;</strong> arrows to browse previous months.</li>
           <li>Use the menus above the order list to pick people, or to hide orders that were cancelled or refunded to your card.</li>
+          <li>Click <strong>+1</strong> or <strong>+2</strong> beside an order to see its other items. The first time, CartWatch opens that order on Amazon in a background tab to read the price of each item.</li>
           <li>CartWatch auto-updates when you open it if new orders have been placed since the last scan.</li>
         </ol>
 
@@ -268,15 +315,17 @@
         <h3>Stopping impulse buys</h3>
         <ol>
           <li>A small budget strip shows what you have left while you shop on Amazon. Drag it anywhere you like.</li>
-          <li>Buy Now and Proceed to checkout pause for larger purchases, so you can skip the item or hold it for up to a month. Change this in <strong>Settings</strong>.</li>
-          <li>When a hold ends, the <strong>Holds</strong> tab asks if you still want the item and checks whether the price changed.</li>
+          <li>When a larger purchase brings you close to your monthly budget, or over it, Buy Now, Add to delivery and Proceed to checkout pause first. You can cancel the purchase, or add the item to <strong>Buy later</strong> and pick when to be reminded, up to a month from now. Choose how close in <strong>Settings</strong>.</li>
+          <li>As long as you have enough budget left, you can buy without a pause, including items in <strong>Buy later</strong>. With no budget set, nothing pauses.</li>
+          <li>On the reminder date, the <strong>Buy later</strong> tab asks if you still want the item and checks whether the price changed. For a notification too, turn it on in <strong>Settings</strong>.</li>
           <li>CartWatch works in Chrome on a computer. It can't pause purchases in the Amazon phone app, but those orders still count toward your budget.</li>
         </ol>
 
-        <h3>Returns, prices and export</h3>
+        <h3>Trends, returns, prices and export</h3>
         <ol>
-          <li><strong>Returns</strong> lists returns still waiting for a refund.</li>
-          <li><strong>Prices</strong> shows items you buy repeatedly, including Subscribe &amp; Save, with a small graph of what you paid each time. Items whose price barely changed are left out. Jumps that look too big to be real are set aside for you to review.</li>
+          <li><strong>Trends</strong> shows your average spending a month, a graph, and the total for each month. With a budget, it also shows how far over or under you were. Choose 3, 6 or 12 months at the top. This month is marked "so far" and isn't counted in the average until it's over. Click a month in the table to see its orders.</li>
+          <li><strong>Returns</strong> lists returns still waiting for a refund, and the refunds you got. <strong>Update returns</strong> reads your last 3 months from Amazon's Your Returns page. Refunds older than that stay listed once they have been read.</li>
+          <li><strong>Prices</strong> shows items you buy repeatedly, including Subscribe &amp; Save, with a small graph of what you paid each time. Choose 3, 6 or 12 months at the top, this month included. The <strong>Update</strong> button at the bottom reads the orders for those months. Only orders with a single item are compared. Items whose price barely changed are at the end, behind <strong>Show them</strong>. Jumps that look too big to be real are set aside for you to review.</li>
           <li><strong>Export orders</strong>, in the menu at the bottom right, saves or copies your orders for a spreadsheet or your tax records.</li>
         </ol>
 

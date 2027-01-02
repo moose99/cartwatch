@@ -1,4 +1,4 @@
-// Local copies only. Answers "Check a Buy now button" (see check-window.js): describes how
+// Local copies only. Answers "Check a buy button" (see check-window.js): describes how
 // Amazon built the button under the pointer, and what CartWatch would do if it were
 // clicked. It never clicks, and it stops clicks while it is waiting. The report has the
 // page's building blocks only: no names, products, prices, codes or full addresses.
@@ -30,9 +30,11 @@
     if (others.length) parts.push(`also has: ${others.join(' ')}`);
     if (getComputedStyle(n).position === 'fixed') parts.push('[fixed]');
     if (n.matches(':modal')) parts.push('[on top of everything]');
-    const says = [['text', n.textContent], ['value', n.value], ['label', n.getAttribute('aria-label')], ['title', n.getAttribute('title')]]
-      .filter(([, t]) => L.isBuyNowLabel(t)).map(([k]) => k);
-    if (says.length) parts.push(`[says Buy now: ${says.join(', ')}]`);
+    const says = [['text', n.textContent], ['value', n.value], ['label', n.getAttribute('aria-label')], ['title', n.getAttribute('title')]];
+    for (const [name, is] of [['Buy now', L.isBuyNowLabel], ['Add to delivery', L.isAddToDeliveryLabel]]) {
+      const where = says.filter(([, t]) => is(t)).map(([k]) => k);
+      if (where.length) parts.push(`[says ${name}: ${where.join(', ')}]`);
+    }
     return parts.join(' ');
   }
 
@@ -73,7 +75,7 @@
     const out = [`Page: ${address(location.href)}`];
     if (!R) return { lines: [...out, 'PROBLEM: CartWatch did not start on this page'] };
     const s = R.settings();
-    out.push(s ? `Settings: pause ${s.pause ? 'on' : 'OFF'}, at or above ${s.pauseMin}` : 'PROBLEM: CartWatch settings have not loaded');
+    out.push(s ? `Settings: pause ${s.pause ? 'on' : 'OFF'}, at or above ${s.pauseMin}, from ${s.pauseAt}% of the budget` : 'PROBLEM: CartWatch settings have not loaded');
     out.push(`A click was tried and stopped: ${blocked ? 'yes' : 'no'}`);
 
     const notes = [], point = deepest(seen.target, seen.x, seen.y, notes);
@@ -84,13 +86,14 @@
     // What the pause itself would do with a click here.
     try {
       const button = R.findBuyNow(seen.target);
-      out.push(`Recognized as Buy now: ${button ? 'yes' : 'NO'}`);
+      out.push(`Recognized as Buy now or Add to delivery: ${button ? 'yes' : 'NO'}`);
       if (button && s) {
         const { product, amount } = R.readPurchase(button);
         price = amount === null ? null : L.fmtMoney(L.ORIGINS[location.origin].symbol, amount);
         out.push(`Product: ${product ? 'read' : 'not read'}`,
           `Price: ${amount === null ? 'not read' : amount >= s.pauseMin ? 'read, high enough to pause' : 'read, BELOW the minimum'}`,
-          `Would pause: ${R.wouldPause(product, amount) ? 'yes' : 'NO'}`);
+          `Budget: ${R.budget(amount)}`,
+          `Would pause: ${R.wouldPause(amount) ? 'yes' : 'NO'}`);
       }
     } catch (e) { out.push(`PROBLEM: the pause failed (${e?.name || 'error'})`); }
 

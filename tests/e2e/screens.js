@@ -261,6 +261,7 @@ for (let m = 0; m <= 10; m++) cm['https://www.amazon.com|' + iso(m, 1).slice(0, 
   await p.keyboard.press('Escape');
   await shot('61-ret-one');
   await tab('prices');
+  await p.click('#tab-prices [data-months="12"]');
   await p.waitForTimeout(300);
   {
     const b = await p.locator('.price-chart').nth(0).boundingBox();

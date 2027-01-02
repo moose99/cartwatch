@@ -1,7 +1,7 @@
 // Local copies only: "Check Amazon pages" in the More menu. Opens a few real Amazon
 // pages in background tabs, one at a time, asks check.js on each whether CartWatch can
 // read it, and shows a report to copy. Loaded before popup.js, which wires the closing
-// of every overlay. Also "Check a Buy now button", answered by check-button.js.
+// of every overlay. Also "Check a buy button", answered by check-button.js.
 
 (() => {
   if (chrome.runtime.getManifest().update_url) return;
@@ -21,7 +21,7 @@
         el('button', { class: 'nav-btn overlay-close', 'aria-label': 'Close', 'data-icon': 'close', 'data-size': '17' })),
       el('div', { class: 'modal-body' }, status, report,
         el('div', { class: 'btn-row' }, start, copy),
-        el('p', { class: 'fine' }, 'Opens your orders, gift card balance, one product and your cart in background tabs, then closes them. It only looks: nothing is clicked, bought or changed. The report has no names, products, prices or order numbers.'))));
+        el('p', { class: 'fine' }, 'Opens your orders, gift card balance, returns, one product and your cart in background tabs, then closes them. It only looks: nothing is clicked, bought or changed. The report has no names, products, prices or order numbers.'))));
   overlay.style.display = 'none';
   document.getElementById('confirm-overlay').before(overlay);
 
@@ -92,6 +92,9 @@
         add('GIFT CARD BALANCE PAGE', await checkPage('balance', `${site}/gc/balance`));
       }
 
+      say('Checking your returns page...');
+      add('RETURNS PAGE', await checkPage('returns', `${site}/your-returns`));
+
       say('Checking a product page...');
       let product = null;
       // An old purchase may no longer be sold, so try up to three.
@@ -127,29 +130,29 @@
     }
   }
 
-  // --- Check a Buy now button ---
+  // --- Check a buy button ---
 
-  const bStatus = el('p', { class: 'export-summary', role: 'status' }, 'See why a Buy now button does not pause.');
+  const bStatus = el('p', { class: 'export-summary', role: 'status' }, 'See if CartWatch would pause at a Buy now or Add to delivery button.');
   const bReport = el('pre', { class: 'check-report', tabIndex: 0 });
   const bStart = el('button', { id: 'button-start', class: 'btn btn-main', onclick: runButton }, 'Start');
   const bCopy = el('button', { id: 'button-copy', class: 'btn btn-line', hidden: true, onclick: () => copyText(bReport, bCopy, bStatus) }, 'Copy report');
-  const bOverlay = el('div', { id: 'button-overlay', class: 'overlay', role: 'dialog', 'aria-label': 'Check a Buy now button' },
+  const bOverlay = el('div', { id: 'button-overlay', class: 'overlay', role: 'dialog', 'aria-label': 'Check a buy button' },
     el('div', { class: 'modal' },
-      el('header', { class: 'modal-head' }, el('h1', {}, 'Check a Buy now button'),
+      el('header', { class: 'modal-head' }, el('h1', {}, 'Check a buy button'),
         el('button', { class: 'nav-btn overlay-close', 'aria-label': 'Close', 'data-icon': 'close', 'data-size': '17' })),
       el('div', { class: 'modal-body' }, bStatus, bReport,
         el('div', { class: 'btn-row' }, bStart, bCopy),
-        el('p', { class: 'fine' }, 'Open the Amazon page so you can see the Buy now button. Click Start, then rest the mouse on that button for 3 seconds. Do not click it. The report has no names, products, prices or order numbers.'))));
+        el('p', { class: 'fine' }, 'Open the Amazon page so you can see the Buy now or Add to delivery button. Click Start, then rest the mouse on that button for 3 seconds. Do not click it. The report has no names, products, prices or order numbers.'))));
   bOverlay.style.display = 'none';
   document.getElementById('confirm-overlay').before(bOverlay);
   document.getElementById('play-game-btn').before(
-    el('button', { id: 'button-check-btn', class: 'menu-item', onclick: () => { bOverlay.style.display = 'flex'; } }, 'Check a Buy now button'));
+    el('button', { id: 'button-check-btn', class: 'menu-item', onclick: () => { bOverlay.style.display = 'flex'; } }, 'Check a buy button'));
 
   async function runButton() {
     bStart.disabled = true;
     bCopy.hidden = true;
     bReport.textContent = '';
-    bStatus.textContent = 'Now rest the mouse on Buy now for 3 seconds. Do not click it.';
+    bStatus.textContent = 'Now rest the mouse on the button for 3 seconds. Do not click it.';
     // Only the Amazon tabs you can see: the front tab of each Chrome window.
     const tabs = (await chrome.tabs.query({ active: true })).filter(t => Object.keys(L.ORIGINS).some(o => t.url?.startsWith(o + '/')));
     let missing = 0;
