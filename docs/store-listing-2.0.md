@@ -55,5 +55,5 @@ CartWatch is an independent project and is not affiliated with Amazon.
 
 1. Try the branch on real Amazon pages (see README).
 2. Merge to `main` first, so the updated privacy policy is live.
-3. Take new screenshots and update the promo images. The current ones show the old navy look, without the strip, pause or holds. Use made-up orders, not real ones.
+3. Upload the images from `docs/assets`: screenshots `store-1` to `store-5` in that order, `promo-small.png` and `promo-marquee.png`. If the design changes, `node tools/store-images/make.js` makes them again.
 4. Zip without `tests/`, `tools/`, `docs/` and `.claude/`.
